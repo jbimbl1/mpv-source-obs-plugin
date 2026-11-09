@@ -271,7 +271,10 @@ static obs_properties_t *mpv_source_get_properties(void *data)
 	obs_property_list_add_string(p, T("PlaybackBehavior.PauseUnpause"), "pause_unpause");
 	obs_property_list_add_string(p, T("PlaybackBehavior.AlwaysPlay"), "always_play");
 
-	obs_properties_add_bool(props, S_HWDEC, T("HardwareDecoding"));
+	/* Labels stay short so the properties form keeps room for the inputs;
+	 * the explanations live in tooltips (long descriptions). */
+	p = obs_properties_add_bool(props, S_HWDEC, T("HardwareDecoding"));
+	obs_property_set_long_description(p, T("HardwareDecoding.Tooltip"));
 
 	p = obs_properties_add_list(props, S_YT_QUALITY, T("YouTubeQuality"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_STRING);
@@ -279,11 +282,17 @@ static obs_properties_t *mpv_source_get_properties(void *data)
 	obs_property_list_add_string(p, T("YouTubeQuality.1080"), "1080");
 	obs_property_list_add_string(p, T("YouTubeQuality.720"), "720");
 	obs_property_list_add_string(p, T("YouTubeQuality.480"), "480");
+	obs_property_set_long_description(p, T("YouTubeQuality.Tooltip"));
 
-	obs_properties_add_path(props, S_YTDLP_PATH, T("YtDlpPath"), OBS_PATH_FILE,
-				"yt-dlp (yt-dlp.exe);;All Files (*.*)", NULL);
-	obs_properties_add_bool(props, S_SUBTITLES, T("Subtitles"));
-	obs_properties_add_text(props, S_EXTRA, T("ExtraOptions"), OBS_TEXT_MULTILINE);
+	p = obs_properties_add_path(props, S_YTDLP_PATH, T("YtDlpPath"), OBS_PATH_FILE,
+				    "yt-dlp (yt-dlp.exe);;All Files (*.*)", NULL);
+	obs_property_set_long_description(p, T("YtDlpPath.Tooltip"));
+
+	p = obs_properties_add_bool(props, S_SUBTITLES, T("Subtitles"));
+	obs_property_set_long_description(p, T("Subtitles.Tooltip"));
+
+	p = obs_properties_add_text(props, S_EXTRA, T("ExtraOptions"), OBS_TEXT_MULTILINE);
+	obs_property_set_long_description(p, T("ExtraOptions.Tooltip"));
 	return props;
 }
 
