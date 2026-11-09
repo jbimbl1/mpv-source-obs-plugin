@@ -2,3 +2,4 @@ build/
 deps/
 .tools/
 *.pdb
+deps-setup.log
