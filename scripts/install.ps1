@@ -1,15 +1,20 @@
-# Installs the built plugin into the per-user OBS plugin folder (no admin needed):
-#   %APPDATA%\obs-studio\plugins\obs-mpv\bin\64bit\obs-mpv.dll
-#   %APPDATA%\obs-studio\plugins\obs-mpv\bin\64bit\libmpv-2.dll
-#   %APPDATA%\obs-studio\plugins\obs-mpv\data\locale\en-US.ini
-# With -WithYtDlp it also downloads the latest yt-dlp.exe next to the plugin,
-# which the plugin finds automatically (needed for YouTube URLs).
+# Installs the built plugin where OBS Studio (31+) looks for third-party plugins
+# on Windows:
+#   %ProgramData%\obs-studio\plugins\obs-mpv\bin\64bit\obs-mpv.dll
+#   %ProgramData%\obs-studio\plugins\obs-mpv\bin\64bit\libmpv-2.dll
+#   %ProgramData%\obs-studio\plugins\obs-mpv\bin\64bit\yt-dlp.exe
+#   %ProgramData%\obs-studio\plugins\obs-mpv\data\locale\en-US.ini
+# (OBS no longer scans %APPDATA%\obs-studio\plugins on Windows.)
+#
+# OBS normally grants ordinary users write access to %ProgramData%\obs-studio.
+# If that is not the case, the script re-launches itself elevated (UAC prompt).
 #
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\install.ps1 [-WithYtDlp] [-Uninstall]
 param(
     [switch]$WithYtDlp,
     [switch]$Uninstall,
-    [string]$PluginDir = (Join-Path $env:APPDATA "obs-studio\plugins\obs-mpv")
+    [string]$PluginDir = (Join-Path $env:ProgramData "obs-studio\plugins\obs-mpv"),
+    [switch]$NoElevate
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +22,35 @@ $Root = Split-Path -Parent $PSScriptRoot
 
 if (Get-Process -Name obs64 -ErrorAction SilentlyContinue) {
     throw "OBS Studio is running. Close it first, then run this script again."
+}
+
+function Test-CanWrite([string]$Dir) {
+    try {
+        $parent = $Dir
+        while ($parent -and -not (Test-Path $parent)) { $parent = Split-Path -Parent $parent }
+        if (-not $parent) { return $false }
+        $probe = Join-Path $parent ("." + [System.IO.Path]::GetRandomFileName())
+        New-Item -ItemType Directory -Path $probe -ErrorAction Stop | Out-Null
+        Remove-Item -Recurse -Force $probe
+        return $true
+    } catch { return $false }
+}
+
+if (-not (Test-CanWrite $PluginDir)) {
+    if ($NoElevate) { throw "No write access to $PluginDir. Run this script as administrator." }
+    Write-Host "No write access to $PluginDir; requesting administrator rights ..." -ForegroundColor Yellow
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-NoElevate", "-PluginDir", "`"$PluginDir`"")
+    if ($WithYtDlp) { $args += "-WithYtDlp" }
+    if ($Uninstall) { $args += "-Uninstall" }
+    $p = Start-Process -FilePath "powershell.exe" -ArgumentList $args -Verb RunAs -Wait -PassThru
+    exit $p.ExitCode
+}
+
+# Clean up the pre-31 per-user location, which OBS ignores now.
+$legacy = Join-Path $env:APPDATA "obs-studio\plugins\obs-mpv"
+if (Test-Path $legacy) {
+    Remove-Item -Recurse -Force $legacy
+    Write-Host "Removed stale copy at $legacy (OBS does not load plugins from there)"
 }
 
 if ($Uninstall) {
@@ -54,8 +88,7 @@ if ($WithYtDlp) {
     Write-Host "Installed $target (from deps\yt-dlp, fetched by setup-deps.ps1)"
 }
 
-$ytdlp = Join-Path $bin "yt-dlp.exe"
-if (-not (Test-Path $ytdlp) -and -not (Get-Command yt-dlp.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-Path $target) -and -not (Get-Command yt-dlp.exe -ErrorAction SilentlyContinue)) {
     Write-Host "Note: yt-dlp.exe was not found next to the plugin or on PATH; YouTube URLs need it." -ForegroundColor Yellow
     Write-Host "      Re-run with -WithYtDlp, or set the path in the source properties." -ForegroundColor Yellow
 }

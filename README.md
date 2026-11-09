@@ -39,8 +39,10 @@ the real libmpv pipeline without OBS and prints frame/audio statistics
 
 ## Install
 
-Installs into the per-user plugin folder (`%APPDATA%\obs-studio\plugins\obs-mpv`),
-so no administrator rights are needed. Close OBS first.
+Installs into `C:\ProgramData\obs-studio\plugins\obs-mpv`, the folder OBS 31+
+scans for third-party plugins on Windows (OBS no longer loads plugins from
+`%APPDATA%\obs-studio\plugins`). OBS normally lets ordinary users write there;
+if not, the script asks for administrator rights. Close OBS first.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1

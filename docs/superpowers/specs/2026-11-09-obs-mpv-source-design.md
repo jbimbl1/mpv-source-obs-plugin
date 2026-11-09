@@ -180,10 +180,14 @@ unblock and join the pipe thread (connect a dummy client if it is stuck in
 - Exports are limited to the `obs_module_*` entry points through
   `src/obs-mpv.def`.
 - `scripts/build.ps1` configures and builds `build/obs-mpv.dll`.
-- `scripts/install.ps1` copies into the per-user plugin folder (no admin):
-  `%APPDATA%\obs-studio\plugins\obs-mpv\bin\64bit\{obs-mpv.dll,libmpv-2.dll}`
-  and `...\obs-mpv\data\locale\en-US.ini`. With `-WithYtDlp` it also
-  downloads the latest `yt-dlp.exe` next to the plugin.
+- `scripts/install.ps1` copies into the third-party plugin folder OBS 31+
+  scans on Windows (found in `frontend/widgets/OBSBasic.cpp`,
+  `AddExtraModulePaths`; the per-user `%APPDATA%` location is no longer
+  searched):
+  `%ProgramData%\obs-studio\plugins\obs-mpv\bin\64bit\{obs-mpv.dll,libmpv-2.dll,yt-dlp.exe}`
+  and `...\obs-mpv\data\locale\en-US.ini`. OBS makes that folder writable for
+  users; the script elevates only if it is not. With `-WithYtDlp` it downloads
+  the latest `yt-dlp.exe` instead of using the one fetched by setup-deps.
 
 ## 5. Testing
 

@@ -25,7 +25,7 @@ the manual checklist) were deliberately left to the user.
 - Audio format fixed to float, 48000 Hz, stereo. Video format fixed to `VIDEO_FORMAT_BGRX` (mpv `bgr0`).
 - mpv fixed options: `vo=libmpv ytdl=yes osc=no osd-level=0 idle=yes keep-open=no input-default-bindings=no terminal=no`, `script-opts-append=ytdl_hook-try_ytdl_first=yes`, audio options above, `ao=pcm ao-pcm-waveheader=no ao-pcm-file=<pipe>`.
 - Settings keys and defaults exactly as the spec table: `playlist`, `loop`=true, `shuffle`=false, `playback_behavior`="stop_restart" (values `stop_restart`, `pause_unpause`, `always_play`), `hw_decode`=false, `yt_quality`="1080" (values `best`, `1080`, `720`, `480`), `ytdlp_path`="", `subtitles`=false, `extra_options`="".
-- Install target: `%APPDATA%\obs-studio\plugins\obs-mpv\bin\64bit\` and `...\obs-mpv\data\locale\en-US.ini`.
+- Install target: `%ProgramData%\obs-studio\plugins\obs-mpv\bin\64bit\` and `...\obs-mpv\data\locale\en-US.ini` (OBS 31+ on Windows no longer scans `%APPDATA%`; corrected after the first install attempt).
 - Commit after each task. No pushing.
 
 ## Review Focus
