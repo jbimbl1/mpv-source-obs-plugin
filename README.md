@@ -22,14 +22,20 @@ or cards — only the video and audio reach your scene.
 ## Build
 
 No Visual Studio needed. The toolchain (CMake, Ninja, llvm-mingw clang) and the
-dependencies (libobs headers, libmpv) are fetched into the project folder.
-Requirements on the machine: Git, Python 3, OBS Studio installed (its `obs.dll`
-is used to generate the import library, so the plugin matches your OBS build).
+dependencies (libobs headers, libmpv, yt-dlp) are fetched into the project
+folder (`.tools/` and `deps/`, about 300 MB in total). Requirements on the
+machine: Git, Python 3, OBS Studio installed (its `obs.dll` is used to generate
+the import library, so the plugin matches your OBS build).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup-deps.ps1   # one time, ~250 MB download
+powershell -ExecutionPolicy Bypass -File scripts\setup-deps.ps1   # one time
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1        # builds build\obs-mpv.dll and runs the unit tests
 ```
+
+`build\tests\smoke_player.exe <url-or-file> [seconds]` plays something through
+the real libmpv pipeline without OBS and prints frame/audio statistics
+(run it with `C:\Program Files\obs-studio\bin\64bit` on `PATH`, it needs
+`obs.dll`). Useful to check that yt-dlp and a URL work before opening OBS.
 
 ## Install
 
@@ -37,10 +43,13 @@ Installs into the per-user plugin folder (`%APPDATA%\obs-studio\plugins\obs-mpv`
 so no administrator rights are needed. Close OBS first.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -WithYtDlp
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Use `-Uninstall` to remove it again.
+This copies `obs-mpv.dll`, `libmpv-2.dll`, the locale file and the `yt-dlp.exe`
+fetched by `setup-deps.ps1`. Add `-WithYtDlp` to download the newest yt-dlp
+instead (YouTube changes often; updating yt-dlp fixes most "URL does not play"
+problems). Use `-Uninstall` to remove the plugin again.
 
 ## Usage
 
@@ -79,8 +88,9 @@ Tips:
 
 - Windows only (the audio pipe and the build scripts are Windows specific).
 - CPU rendering: 4K content is heavy. Use the quality cap.
-- Audio-only files play, but their timing is approximate (mpv's pcm output is
-  untimed; the plugin paces it to real time).
+- Audio-only files play, but mpv decodes them ahead of real time; the plugin
+  throttles delivery to at most 2 s ahead, so the OBS media controls show a
+  position a couple of seconds ahead of what you hear, and "ended" fires early.
 - Settings changes restart playback, like the VLC source.
 
 ## Logs

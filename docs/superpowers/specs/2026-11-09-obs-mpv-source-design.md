@@ -158,19 +158,27 @@ unblock and join the pipe thread (connect a dummy client if it is stuck in
 
 ## 4. Build, dependencies, install
 
-- CMake + Ninja + MSVC (the toolchain found on this machine is Visual Studio
-  2026 Enterprise; CMake, Ninja and the `py7zr` extractor are installed into a
-  local Python venv under `.tools/` by the setup script because neither CMake
-  nor a 7-Zip capable extractor is present).
-- `scripts/setup-deps.ps1` prepares `deps/`:
+- CMake + Ninja + clang from **llvm-mingw** (revised during implementation:
+  the Visual Studio install on this machine has no C runtime headers and no
+  Windows SDK, and fixing that needs an administrator-level install. llvm-mingw
+  is a single zip, lives in `.tools/`, targets the UCRT like OBS itself, and
+  produces a normal Windows DLL). CMake and Ninja come from a local Python venv
+  in `.tools/`, the libmpv archive is unpacked with the standalone `7zr.exe`.
+  Because of the toolchain, the plugin uses Win32 threads/critical sections
+  and events directly instead of libobs's pthread-based `util/threading.h`
+  (whose header needs MSVC intrinsics).
+- `scripts/setup-deps.ps1` prepares `.tools/` and `deps/`:
   1. libobs headers via a sparse `git clone` of `obsproject/obs-studio`
-     at the installed OBS tag (`libobs/` and `deps/w32-pthreads/`), plus a
-     generated `obsconfig.h`.
-  2. `obs.lib` and `w32-pthreads.lib` generated from the installed OBS DLLs
-     (`dumpbin /exports` -> `.def` -> `lib /def`). The plugin therefore links
-     against exactly the OBS build on this machine.
+     at the installed OBS tag (`libobs/`), plus a generated `obsconfig.h`.
+  2. `obs.lib` generated from the installed `obs.dll`
+     (`llvm-readobj --coff-exports` -> `.def` -> `llvm-dlltool`). The plugin
+     therefore links against exactly the OBS build on this machine.
   3. libmpv dev package (shinchiro `mpv-dev-x86_64-*.7z` from GitHub
      releases): headers, `libmpv-2.dll`, and a generated `mpv.lib`.
+  4. The latest `yt-dlp.exe`, which the install script copies next to the
+     plugin.
+- Exports are limited to the `obs_module_*` entry points through
+  `src/obs-mpv.def`.
 - `scripts/build.ps1` configures and builds `build/obs-mpv.dll`.
 - `scripts/install.ps1` copies into the per-user plugin folder (no admin):
   `%APPDATA%\obs-studio\plugins\obs-mpv\bin\64bit\{obs-mpv.dll,libmpv-2.dll}`

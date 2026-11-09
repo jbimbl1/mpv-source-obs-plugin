@@ -43,7 +43,8 @@ add_library(obs-mpv MODULE
   src/options.c
   src/mpv-audio.c
   src/mpv-player.c
-  src/mpv-source.c)
+  src/mpv-source.c
+  src/obs-mpv.def)
 target_compile_definitions(obs-mpv PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
 target_link_libraries(obs-mpv PRIVATE obs-mpv-common "${OBS_MPV_DEPS}/lib/mpv.lib")
 # libmpv-2.dll is delay-loaded so plugin-main.c can load it explicitly from the
@@ -53,7 +54,8 @@ if(MSVC)
   target_link_options(obs-mpv PRIVATE "/DELAYLOAD:libmpv-2.dll")
 else()
   target_link_libraries(obs-mpv PRIVATE delayimp)
-  target_link_options(obs-mpv PRIVATE "-Wl,--delayload=libmpv-2.dll" -static)
+  # Only the obs_module_* entry points (marked dllexport) are exported.
+  target_link_options(obs-mpv PRIVATE "-Wl,--delayload=libmpv-2.dll" "-Wl,--exclude-all-symbols" -static)
 endif()
 set_target_properties(obs-mpv PROPERTIES PREFIX "" OUTPUT_NAME "obs-mpv")
 

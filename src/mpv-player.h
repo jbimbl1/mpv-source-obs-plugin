@@ -33,6 +33,8 @@ struct mpv_player_config {
 	const struct mpv_opt_list *options;
 	/* From mpv_audio_pipe_path(); NULL disables audio (ao=null). */
 	const char *audio_pipe_path;
+	/* Full path to yt-dlp.exe, or NULL to let mpv search PATH. */
+	const char *ytdlp_path;
 	const char *const *playlist;
 	size_t playlist_count;
 	bool loop;

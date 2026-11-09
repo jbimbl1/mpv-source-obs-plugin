@@ -10,6 +10,9 @@
 #define READ_CHUNK (32 * 1024)
 #define PIPE_BUFFER (1024 * 1024)
 
+/* A gap longer than this (pause, seek) re-anchors the sample clock. */
+#define STAMP_MAX_BEHIND_NS 300000000ULL
+
 struct mpv_audio {
 	char path[128];
 	HANDLE pipe;
@@ -19,7 +22,6 @@ struct mpv_audio {
 	mpv_audio_cb cb;
 	void *userdata;
 	mpv_audio_clock_fn now;
-	volatile LONG paced;
 };
 
 static LONG g_pipe_counter;
@@ -35,6 +37,11 @@ static uint64_t default_now(void)
 	uint64_t sec = (uint64_t)t.QuadPart / (uint64_t)freq.QuadPart;
 	uint64_t rem = (uint64_t)t.QuadPart % (uint64_t)freq.QuadPart;
 	return sec * 1000000000ULL + rem * 1000000000ULL / (uint64_t)freq.QuadPart;
+}
+
+static bool stop_requested(struct mpv_audio *a)
+{
+	return WaitForSingleObject(a->stop_event, 0) == WAIT_OBJECT_0;
 }
 
 /*
@@ -90,41 +97,47 @@ static bool pipe_read(struct mpv_audio *a, void *buf, DWORD len, DWORD *got)
 	return wait_overlapped(a, &ov, got) && *got > 0;
 }
 
-static bool stop_requested(struct mpv_audio *a)
-{
-	return WaitForSingleObject(a->stop_event, 0) == WAIT_OBJECT_0;
-}
-
-struct pacer {
+/*
+ * Sample clock: chunk timestamps are anchor + delivered_frames / rate, where
+ * the anchor is the arrival time of the first chunk after a connect or after
+ * a gap. mpv's pcm output writes the first ~1.4 s of a file in one burst and
+ * then follows the video clock, so arrival times would compress that burst;
+ * the sample clock spreads it out correctly.
+ */
+struct stamper {
 	bool active;
-	uint64_t start_ns;
+	uint64_t anchor_ns;
 	uint64_t frames;
 };
 
-static void pace(struct mpv_audio *a, struct pacer *p, size_t frames)
+static void sleep_ns(struct mpv_audio *a, uint64_t ns)
 {
-	bool want = InterlockedCompareExchange(&a->paced, 0, 0) != 0;
-	if (!want) {
-		p->active = false;
-		return;
+	DWORD ms = (DWORD)(ns / 1000000ULL);
+	while (ms && !stop_requested(a)) {
+		DWORD slice = ms > 20 ? 20 : ms;
+		Sleep(slice);
+		ms -= slice;
 	}
+}
+
+static uint64_t stamp(struct mpv_audio *a, struct stamper *st, size_t frames)
+{
 	uint64_t now = a->now();
-	if (!p->active) {
-		p->active = true;
-		p->start_ns = now;
-		p->frames = 0;
+	uint64_t predicted = st->active ? st->anchor_ns + st->frames * 1000000000ULL / MPV_AUDIO_RATE : now;
+
+	if (!st->active || predicted + STAMP_MAX_BEHIND_NS < now) {
+		st->active = true;
+		st->anchor_ns = now;
+		st->frames = 0;
+		predicted = now;
 	}
-	uint64_t due = p->start_ns + p->frames * 1000000000ULL / MPV_AUDIO_RATE;
-	if (due > now + 1000000ULL) {
-		DWORD ms = (DWORD)((due - now) / 1000000ULL);
-		/* Sleep in slices so destroy() stays responsive. */
-		while (ms && !stop_requested(a)) {
-			DWORD slice = ms > 20 ? 20 : ms;
-			Sleep(slice);
-			ms -= slice;
-		}
-	}
-	p->frames += frames;
+
+	/* Throttle: never hand audio over more than MAX_LEAD ahead of its play time. */
+	if (predicted > now + MPV_AUDIO_MAX_LEAD_NS)
+		sleep_ns(a, predicted - now - MPV_AUDIO_MAX_LEAD_NS);
+
+	st->frames += frames;
+	return predicted;
 }
 
 static DWORD WINAPI reader_thread(LPVOID arg)
@@ -144,7 +157,7 @@ static DWORD WINAPI reader_thread(LPVOID arg)
 		}
 
 		size_t carry = 0;
-		struct pacer pacer = {0};
+		struct stamper stamper = {0};
 		while (!stop_requested(a)) {
 			DWORD got = 0;
 			if (!pipe_read(a, buf + carry, READ_CHUNK, &got))
@@ -153,8 +166,8 @@ static DWORD WINAPI reader_thread(LPVOID arg)
 			size_t total = carry + got;
 			size_t frames = total / FRAME_BYTES;
 			if (frames) {
-				pace(a, &pacer, frames);
-				a->cb(a->userdata, (const float *)buf, frames, a->now());
+				uint64_t ts = stamp(a, &stamper, frames);
+				a->cb(a->userdata, (const float *)buf, frames, ts);
 			}
 			carry = total - frames * FRAME_BYTES;
 			if (carry)
@@ -215,12 +228,6 @@ fail:
 const char *mpv_audio_pipe_path(const struct mpv_audio *a)
 {
 	return a->path;
-}
-
-void mpv_audio_set_paced(struct mpv_audio *a, bool paced)
-{
-	if (a)
-		InterlockedExchange(&a->paced, paced ? 1 : 0);
 }
 
 void mpv_audio_set_clock(struct mpv_audio *a, mpv_audio_clock_fn now)

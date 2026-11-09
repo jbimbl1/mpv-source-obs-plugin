@@ -42,12 +42,16 @@ Copy-Item $mpv (Join-Path $bin "libmpv-2.dll") -Force
 Copy-Item $locale (Join-Path $data "en-US.ini") -Force
 Write-Host "Installed plugin to $PluginDir"
 
+$target = Join-Path $bin "yt-dlp.exe"
+$bundled = Join-Path $Root "deps\yt-dlp\yt-dlp.exe"
 if ($WithYtDlp) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $target = Join-Path $bin "yt-dlp.exe"
     Write-Host "Downloading latest yt-dlp.exe ..."
     Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $target -UseBasicParsing
     Write-Host "Installed $target"
+} elseif ((Test-Path $bundled) -and -not (Test-Path $target)) {
+    Copy-Item $bundled $target -Force
+    Write-Host "Installed $target (from deps\yt-dlp, fetched by setup-deps.ps1)"
 }
 
 $ytdlp = Join-Path $bin "yt-dlp.exe"

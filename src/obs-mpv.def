@@ -1,0 +1,12 @@
+; Entry points libobs looks up in a plugin module. Everything else stays internal.
+EXPORTS
+obs_module_load
+obs_module_unload
+obs_module_set_pointer
+obs_current_module
+obs_module_ver
+obs_module_set_locale
+obs_module_free_locale
+obs_module_text
+obs_module_get_string
+obs_module_description

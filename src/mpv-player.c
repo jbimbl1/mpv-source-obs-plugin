@@ -158,6 +158,33 @@ static DWORD WINAPI render_thread_fn(LPVOID arg)
 
 /* ------------------------------------------------------------------ events */
 
+/*
+ * mpv's own A/V status is meaningless with the untimed pcm output, so it
+ * periodically logs a multi-line "Audio/Video desynchronisation detected!"
+ * block at warn level. Drop that block; everything else is forwarded.
+ */
+static bool is_cosmetic_desync_message(const mpv_event_log_message *m)
+{
+	if (strcmp(m->prefix, "cplayer") != 0 || strcmp(m->level, "warn") != 0)
+		return false;
+	const char *t = m->text;
+	while (*t == ' ' || *t == '\n' || *t == '\r')
+		t++;
+	if (!*t)
+		return true;
+	static const char *const needles[] = {
+		"desynchronisation detected",
+		"temporary CPU spikes",
+		"position will not match",
+		"Consider trying `--profile=fast`",
+	};
+	for (size_t i = 0; i < sizeof(needles) / sizeof(needles[0]); i++) {
+		if (strstr(m->text, needles[i]))
+			return true;
+	}
+	return false;
+}
+
 static int log_level_from_mpv(const char *level)
 {
 	if (strcmp(level, "fatal") == 0 || strcmp(level, "error") == 0)
@@ -223,6 +250,8 @@ static DWORD WINAPI event_thread_fn(LPVOID arg)
 			return 0;
 		case MPV_EVENT_LOG_MESSAGE: {
 			mpv_event_log_message *m = ev->data;
+			if (is_cosmetic_desync_message(m))
+				break;
 			char text[1024];
 			snprintf(text, sizeof(text), "[%s] %s", m->prefix, m->text);
 			size_t len = strlen(text);
@@ -343,7 +372,17 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 	set_opt(p, "input-default-bindings", "no");
 	set_opt(p, "terminal", "no");
 	set_opt(p, "audio-display", "no");
-	set_opt(p, "script-opts-append", "ytdl_hook-try_ytdl_first=yes");
+	/* ytdl_hook options: list options cannot be appended through the client
+	 * API, so build the whole script-opts value here. */
+	{
+		char script_opts[1400];
+		if (cfg->ytdlp_path && cfg->ytdlp_path[0])
+			snprintf(script_opts, sizeof(script_opts),
+				 "ytdl_hook-try_ytdl_first=yes,ytdl_hook-ytdl_path=%s", cfg->ytdlp_path);
+		else
+			snprintf(script_opts, sizeof(script_opts), "ytdl_hook-try_ytdl_first=yes");
+		set_opt(p, "script-opts", script_opts);
+	}
 	set_opt(p, "loop-playlist", cfg->loop ? "inf" : "no");
 	set_opt(p, "shuffle", cfg->shuffle ? "yes" : "no");
 	set_opt(p, "pause", cfg->start_paused ? "yes" : "no");

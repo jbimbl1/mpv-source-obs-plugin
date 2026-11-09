@@ -20,18 +20,23 @@ struct capture {
 	volatile LONG frames;
 	volatile LONG calls;
 	volatile LONG bad_timestamp;
+	uint64_t expected_ts;
 };
+
+#define FAKE_NOW 1234567890ULL
 
 static uint64_t fake_now(void)
 {
-	return 1234567890ULL;
+	return FAKE_NOW;
 }
 
+/* With a frozen clock, chunk i must be stamped anchor + frames_before_i / 48000. */
 static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
 {
 	struct capture *c = ud;
 	(void)samples;
-	if (ts != fake_now())
+	uint64_t expected = FAKE_NOW + (uint64_t)c->frames * 1000000000ULL / MPV_AUDIO_RATE;
+	if (ts != expected)
 		InterlockedIncrement(&c->bad_timestamp);
 	InterlockedAdd(&c->frames, (LONG)frames);
 	InterlockedIncrement(&c->calls);
@@ -122,9 +127,11 @@ static void survives_reconnect(void)
 
 	h = open_client(mpv_audio_pipe_path(a));
 	CHECK(h != INVALID_HANDLE_VALUE);
+	cap.frames = 0; /* a new connection restarts the sample clock */
 	CHECK(write_all(h, data, sizeof(data)));
-	CHECK(wait_frames(&cap, 96));
-	CHECK(cap.frames == 96);
+	CHECK(wait_frames(&cap, 48));
+	CHECK(cap.frames == 48);
+	CHECK(cap.bad_timestamp == 0);
 	CloseHandle(h);
 
 	mpv_audio_destroy(a);

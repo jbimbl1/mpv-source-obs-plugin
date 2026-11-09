@@ -177,5 +177,16 @@ if (-not (Test-Path $mpvDll)) { throw "libmpv-2.dll missing after extraction; ch
 if (-not (Test-Path (Join-Path $mpvDir "include\mpv\render.h"))) { throw "libmpv headers missing under $mpvDir\include" }
 New-ImportLib $mpvDll (Join-Path $LibDir "mpv.lib")
 
+# ---------------------------------------------------------------- yt-dlp (runtime dependency for YouTube)
+Step "yt-dlp"
+$ytdlpDir = Join-Path $Deps "yt-dlp"
+$ytdlp = Join-Path $ytdlpDir "yt-dlp.exe"
+if (-not (Test-Path $ytdlp)) {
+    New-Item -ItemType Directory -Force $ytdlpDir | Out-Null
+    Write-Host "    downloading https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+    Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $ytdlp -UseBasicParsing -Headers $Headers
+}
+Write-Host "    $ytdlp"
+
 Step "Done"
 Write-Host "Next: powershell -ExecutionPolicy Bypass -File scripts\build.ps1"

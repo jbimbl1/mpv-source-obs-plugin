@@ -10,6 +10,12 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-09-obs-mpv-source-design.md`
 
+**Status (2026-11-09):** Tasks 1–5 implemented and built (toolchain changed to
+llvm-mingw, see spec §4; Win32 threads instead of pthreads). Unit tests pass;
+`tests/smoke_player.c` verified the libmpv pipeline headlessly with a YouTube
+URL, a local MKV and an audio-only WAV. Task 6 steps 2–3 (install into OBS and
+the manual checklist) were deliberately left to the user.
+
 ## Global Constraints
 
 - Windows x64 only is built and tested; OBS Studio 30+ (installed: 32.2.2).

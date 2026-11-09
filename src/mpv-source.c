@@ -6,7 +6,6 @@
 
 #include <obs-module.h>
 #include <util/bmem.h>
-#include <util/dstr.h>
 #include <util/platform.h>
 
 #include "mpv-audio.h"
@@ -47,6 +46,7 @@ struct mpv_source {
 	bool shuffle;
 	enum behavior behavior;
 	struct mpv_opt_list options;
+	char ytdlp_path[1024];
 
 	bool shown;
 };
@@ -98,11 +98,8 @@ static void on_media_ended(void *ud)
 static void on_has_video(void *ud, bool has_video)
 {
 	struct mpv_source *s = ud;
-	/* Audio-only files: pace the pipe reader to real time (spec §2.2). */
-	EnterCriticalSection(&s->lock);
-	if (s->audio)
-		mpv_audio_set_paced(s->audio, !has_video);
-	LeaveCriticalSection(&s->lock);
+	blog(LOG_DEBUG, "[obs-mpv] '%s': %s", obs_source_get_name(s->source),
+	     has_video ? "video track active" : "no video track (audio only)");
 }
 
 static void on_log(void *ud, int level, const char *text)
@@ -154,6 +151,7 @@ static void start_player_locked(struct mpv_source *s, bool start_paused)
 	struct mpv_player_config cfg = {
 		.options = &s->options,
 		.audio_pipe_path = s->audio ? mpv_audio_pipe_path(s->audio) : NULL,
+		.ytdlp_path = s->ytdlp_path[0] ? s->ytdlp_path : NULL,
 		.playlist = (const char *const *)s->playlist,
 		.playlist_count = s->playlist_count,
 		.loop = s->loop,
@@ -220,13 +218,10 @@ static void read_settings_locked(struct mpv_source *s, obs_data_t *settings)
 	options_list_add(&s->options, "ytdl-format", options_ytdl_format(obs_data_get_string(settings, S_YT_QUALITY)));
 	options_list_add(&s->options, "sid", obs_data_get_bool(settings, S_SUBTITLES) ? "auto" : "no");
 
-	char ytdlp[1024];
-	if (options_find_ytdlp(obs_data_get_string(settings, S_YTDLP_PATH), obs_mpv_plugin_dir(), ytdlp,
-			       sizeof(ytdlp))) {
-		struct dstr opt = {0};
-		dstr_printf(&opt, "ytdl_hook-ytdl_path=%s", ytdlp);
-		options_list_add(&s->options, "script-opts-append", opt.array);
-		dstr_free(&opt);
+	s->ytdlp_path[0] = 0;
+	if (options_find_ytdlp(obs_data_get_string(settings, S_YTDLP_PATH), obs_mpv_plugin_dir(), s->ytdlp_path,
+			       sizeof(s->ytdlp_path))) {
+		blog(LOG_INFO, "[obs-mpv] '%s': using yt-dlp at %s", obs_source_get_name(s->source), s->ytdlp_path);
 	} else {
 		blog(LOG_WARNING,
 		     "[obs-mpv] '%s': yt-dlp.exe not found (setting, plugin folder, PATH); "
