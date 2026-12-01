@@ -12,6 +12,12 @@ set(
 )
 
 include(compilerconfig)
+if(OS_LINUX)
+  # libmpv is dlopen'ed, so shlibdeps cannot see it; declare it (and yt-dlp) by hand.
+  # Must precede include(defaults), which includes CPack.
+  set(CPACK_DEBIAN_PACKAGE_DEPENDS "libmpv2")
+  set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "yt-dlp")
+endif()
 if(OBS_MPV_LOCAL_DEPS)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/local-deps.cmake")
 else()
