@@ -48,6 +48,10 @@ struct mpv_player {
 	bool paused_for_cache;
 	bool has_video;
 	bool started_once;
+	/* mpv reported MPV_EVENT_FILE_LOADED for the current file, or a frame was
+	 * rendered. Until then the source is "opening": for a URL this covers the
+	 * seconds yt-dlp needs to resolve it and mpv needs to buffer. */
+	bool file_loaded;
 	bool ended;
 	bool stopped_by_user;
 	double duration;
@@ -132,6 +136,10 @@ static void render_frame(struct mpv_player *p)
 		}
 		return;
 	}
+
+	plat_mutex_lock(p->lock);
+	p->file_loaded = true; /* a frame exists, whatever the event order was */
+	plat_mutex_unlock(p->lock);
 
 	if (p->cb.on_frame)
 		p->cb.on_frame(p->cb.userdata, p->buf, (uint32_t)w, (uint32_t)h, p->buf_stride, os_gettime_ns());
@@ -258,9 +266,15 @@ static void event_thread_fn(void *arg)
 				p->cb.on_log(p->cb.userdata, log_level_from_mpv(m->level), text);
 			break;
 		}
+		case MPV_EVENT_FILE_LOADED:
+			plat_mutex_lock(p->lock);
+			p->file_loaded = true;
+			plat_mutex_unlock(p->lock);
+			break;
 		case MPV_EVENT_START_FILE:
 			plat_mutex_lock(p->lock);
 			p->started_once = true;
+			p->file_loaded = false;
 			p->ended = false;
 			p->stopped_by_user = false;
 			plat_mutex_unlock(p->lock);
@@ -543,7 +557,7 @@ int64_t mpv_player_duration_ms(struct mpv_player *p)
 	if (!p)
 		return 0;
 	plat_mutex_lock(p->lock);
-	double d = p->duration;
+	double d = p->file_loaded ? p->duration : 0.0;
 	plat_mutex_unlock(p->lock);
 	return d > 0 ? (int64_t)(d * 1000.0) : 0;
 }
@@ -553,7 +567,7 @@ int64_t mpv_player_time_ms(struct mpv_player *p)
 	if (!p)
 		return 0;
 	plat_mutex_lock(p->lock);
-	double t = p->time_pos;
+	double t = p->file_loaded ? p->time_pos : 0.0;
 	plat_mutex_unlock(p->lock);
 	return t > 0 ? (int64_t)(t * 1000.0) : 0;
 }
@@ -577,6 +591,8 @@ enum obs_media_state mpv_player_state(struct mpv_player *p)
 		s = OBS_MEDIA_STATE_OPENING;
 	else if (p->idle_active)
 		s = p->stopped_by_user ? OBS_MEDIA_STATE_STOPPED : OBS_MEDIA_STATE_ENDED;
+	else if (!p->file_loaded)
+		s = OBS_MEDIA_STATE_OPENING; /* resolving / opening the current entry */
 	else if (p->pause)
 		s = OBS_MEDIA_STATE_PAUSED;
 	else if (p->paused_for_cache)
