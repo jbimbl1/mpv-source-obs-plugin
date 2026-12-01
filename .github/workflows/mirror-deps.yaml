@@ -1,5 +1,5 @@
 name: Mirror dependencies
-run-name: Mirror pinned Windows dependencies 📦
+run-name: Mirror pinned Windows dependencies
 # Copies the libmpv build and yt-dlp pinned in buildspec.json into a release of
 # this repository (tag = last path segment of mirrorBaseUrl). CMake downloads
 # from that mirror first and from upstream second, because shinchiro's daily
@@ -11,7 +11,7 @@ permissions:
   contents: write
 jobs:
   mirror:
-    name: Mirror to deps release 📦
+    name: Mirror to deps release
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -19,10 +19,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download and verify upstream files ⬇️
+      - name: Download and verify upstream files
         id: fetch
         run: |
-          : Download and verify upstream files ⬇️
+          : Download and verify upstream files
           if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
           set -euo pipefail
 
@@ -47,12 +47,12 @@ jobs:
           notes+=$'\n'"The libmpv build is GPL; its corresponding source is the shinchiro/mpv-winbuild-cmake tag named in the libmpv URL above."
           printf '%s\n' "${notes}" > mirror/NOTES.md
 
-      - name: Create or update the deps release 🚀
+      - name: Create or update the deps release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.fetch.outputs.tag }}
         run: |
-          : Create or update the deps release 🚀
+          : Create or update the deps release
           set -euo pipefail
           if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
             gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" \
