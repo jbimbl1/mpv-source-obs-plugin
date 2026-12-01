@@ -17,7 +17,7 @@
 
 struct audio_pipe {
 	char path[OS_PATH_MAX];
-	int fd;          /* read end of the current connection, -1 when not connected */
+	int fd;           /* read end of the current connection, -1 when not connected */
 	int stop_pipe[2]; /* self-pipe: a byte here wakes poll() and marks stop */
 	volatile long stopped;
 };

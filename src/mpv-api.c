@@ -107,8 +107,8 @@ bool mpv_api_load_path(const char *path, char *err, size_t err_size)
 
 	unsigned long version = table.client_api_version();
 	if (!mpv_api_version_ok(version)) {
-		snprintf(err, err_size, "%s: client API %lu.%lu is older than the required %lu.%lu", path, version >> 16,
-			 version & 0xffff, (unsigned long)(MPV_API_MIN_VERSION >> 16),
+		snprintf(err, err_size, "%s: client API %lu.%lu is older than the required %lu.%lu", path,
+			 version >> 16, version & 0xffff, (unsigned long)(MPV_API_MIN_VERSION >> 16),
 			 (unsigned long)(MPV_API_MIN_VERSION & 0xffff));
 		os_dlclose(lib);
 		return false;
