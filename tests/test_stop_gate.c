@@ -74,15 +74,34 @@ static void wait_blocks_until_stop_ends(void)
 {
 	struct slow_stop st = {plat_mutex_create(), stop_gate_create(), 0};
 	plat_thread_t *t = plat_thread_create(slow_stop_thread, &st);
-	plat_sleep_ms(30); /* let the stop begin and release the lock */
 
-	uint64_t t0 = plat_monotonic_ns();
-	plat_mutex_lock(st.lock);
-	CHECK(stop_gate_stopping(st.gate)); /* the lock is free while the stop runs */
+	/*
+	 * Wait until the stop has begun and released the lock. Polling instead of a
+	 * fixed sleep: on a loaded CI runner a sleep can overshoot by more than the
+	 * whole stop, which would turn this into a test of the scheduler.
+	 */
+	bool stopping = false;
+	for (int i = 0; i < 2000 && !stopping; i++) {
+		plat_mutex_lock(st.lock);
+		stopping = stop_gate_stopping(st.gate);
+		if (!stopping) {
+			plat_mutex_unlock(st.lock);
+			plat_sleep_ms(1);
+		}
+	}
+	CHECK(stopping); /* the lock is free while the stop runs; we hold it now */
+	if (!stopping) {
+		plat_thread_join(t);
+		stop_gate_destroy(st.gate);
+		plat_mutex_destroy(st.lock);
+		return;
+	}
+
+	/* Ordering is the property: the stop was in flight when the wait began, and the wait returned after it ended. */
+	CHECK(st.ended == 0);
 	stop_gate_wait(st.gate, st.lock);
 	CHECK(st.ended == 1);
 	CHECK(!stop_gate_stopping(st.gate));
-	CHECK(ms_since(t0) >= 80);
 	plat_mutex_unlock(st.lock);
 
 	plat_thread_join(t);
