@@ -17,8 +17,27 @@ typeset -g QT_VERSION
 local -a apt_args=(
   ${CI:+-y}
   --no-install-recommends
+  -o Acquire::Retries=5
 )
 if (( _loglevel == 0 )) apt_args+=(--quiet)
+
+# apt_install: apt-get install with retries. Ubuntu mirrors on the runners answer 503 or drop
+# connections now and then; a failed install leaves the fetched packages in the cache, so a
+# second attempt after a short pause and a fresh index only has to fetch what is missing.
+apt_install() {
+  local -i attempt=1
+  while true; do
+    if sudo apt-get install ${apt_args} "$@"; then return 0; fi
+    if (( attempt >= 3 )) {
+      log_error "apt-get install failed ${attempt} times"
+      return 1
+    }
+    log_warning "apt-get install failed (attempt ${attempt} of 3), retrying after apt-get update"
+    sleep $(( attempt * 20 ))
+    sudo apt-get update -qq || true
+    (( attempt++ ))
+  done
+}
 
 if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
   log_group 'Installing obs-studio build dependencies...'
@@ -32,13 +51,13 @@ if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
 
     suffix=":${arch_mappings[${target##*-}]}"
 
-    sudo apt-get install ${apt_args} gcc-${${target##*-}//_/-}-linux-gnu g++-${${target##*-}//_/-}-linux-gnu
+    apt_install gcc-${${target##*-}//_/-}-linux-gnu g++-${${target##*-}//_/-}-linux-gnu
   }
 
   sudo add-apt-repository --yes ppa:obsproject/obs-studio
   sudo apt update
 
-  sudo apt-get install ${apt_args} \
+  apt_install \
     build-essential \
     libgles2-mesa-dev \
     libsimde-dev \
@@ -61,6 +80,6 @@ if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
     )
   }
 
-  sudo apt-get install ${apt_args} ${_qt_packages}
+  apt_install ${_qt_packages}
   log_group
 }
