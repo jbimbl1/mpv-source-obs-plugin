@@ -1,19 +1,19 @@
-# Prepares everything needed to build obs-mpv on Windows. No Visual Studio
-# required: the toolchain is llvm-mingw (clang), downloaded into .tools.
+# Prepares the toolchain and libobs files needed to build obs-mpv on Windows
+# without Visual Studio: the compiler is llvm-mingw (clang), downloaded into .tools.
 #
 #   .tools/Scripts/    Python venv with cmake and ninja
-#   .tools/7zr.exe     standalone 7-Zip extractor (for the libmpv archive)
 #   .tools/llvm-mingw/ clang/lld toolchain targeting x86_64 Windows (UCRT)
 #   deps/obs-studio/   libobs headers (sparse clone at the installed OBS version)
 #   deps/include/      generated obsconfig.h
-#   deps/lib/          obs.lib (import library made from the installed obs.dll), mpv.lib
-#   deps/libmpv/       libmpv headers + libmpv-2.dll (shinchiro build)
+#   deps/lib/          obs.lib (import library made from the installed obs.dll)
 #
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\setup-deps.ps1 [-ObsDir "C:\Program Files\obs-studio"] [-ObsVersion 32.2.2]
+# libmpv and yt-dlp are not handled here: cmake/windows/libmpv.cmake fetches the
+# versions pinned in buildspec.json into .deps/ during the CMake configure step.
+#
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\setup-deps.ps1 [-ObsDir <obs install dir>] [-ObsVersion 32.2.2]
 param(
     [string]$ObsDir = "C:\Program Files\obs-studio",
     [string]$ObsVersion = "",
-    [string]$MpvAssetUrl = "",
     [string]$LlvmMingwUrl = ""
 )
 
@@ -153,40 +153,6 @@ Write-Host "    $outCfg"
 # ---------------------------------------------------------------- OBS import lib
 Step "Import library from the installed OBS"
 New-ImportLib $obsDll (Join-Path $LibDir "obs.lib")
-
-# ---------------------------------------------------------------- libmpv
-Step "libmpv (shinchiro mpv-winbuild-cmake)"
-$mpvDir = Join-Path $Deps "libmpv"
-if (-not (Test-Path (Join-Path $mpvDir "libmpv-2.dll"))) {
-    if (-not $MpvAssetUrl) { $MpvAssetUrl = Get-LatestAsset "shinchiro/mpv-winbuild-cmake" '^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$' }
-    $archive = Download $MpvAssetUrl
-    # The shinchiro archives use BCJ2, which needs real 7-Zip: standalone 7zr.exe from 7-zip.org.
-    $sevenZr = Join-Path $Tools "7zr.exe"
-    if (-not (Test-Path $sevenZr)) {
-        Write-Host "    downloading https://www.7-zip.org/a/7zr.exe"
-        Invoke-WebRequest -Uri "https://www.7-zip.org/a/7zr.exe" -OutFile $sevenZr -UseBasicParsing
-    }
-    Write-Host "    extracting $(Split-Path -Leaf $archive)"
-    if (Test-Path $mpvDir) { Remove-Item -Recurse -Force $mpvDir }
-    New-Item -ItemType Directory -Force $mpvDir | Out-Null
-    & $sevenZr x -y "-o$mpvDir" $archive | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "7zr extraction failed" }
-}
-$mpvDll = Join-Path $mpvDir "libmpv-2.dll"
-if (-not (Test-Path $mpvDll)) { throw "libmpv-2.dll missing after extraction; check $mpvDir" }
-if (-not (Test-Path (Join-Path $mpvDir "include\mpv\render.h"))) { throw "libmpv headers missing under $mpvDir\include" }
-New-ImportLib $mpvDll (Join-Path $LibDir "mpv.lib")
-
-# ---------------------------------------------------------------- yt-dlp (runtime dependency for YouTube)
-Step "yt-dlp"
-$ytdlpDir = Join-Path $Deps "yt-dlp"
-$ytdlp = Join-Path $ytdlpDir "yt-dlp.exe"
-if (-not (Test-Path $ytdlp)) {
-    New-Item -ItemType Directory -Force $ytdlpDir | Out-Null
-    Write-Host "    downloading https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
-    Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $ytdlp -UseBasicParsing -Headers $Headers
-}
-Write-Host "    $ytdlp"
 
 Step "Done"
 Write-Host "Next: powershell -ExecutionPolicy Bypass -File scripts\build.ps1"

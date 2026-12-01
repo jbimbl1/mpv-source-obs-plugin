@@ -29,8 +29,27 @@
             "debugSymbols": {
                 "windows-x64": "11b7be92cf66a273299b8f3515c07a5cfb61614b59a4e67f7fc5ecba5e2bdf21"
             }
+        },
+        "libmpv": {
+            "version": "20261111",
+            "label": "libmpv (shinchiro/mpv-winbuild-cmake)",
+            "file": "mpv-dev-x86_64-20261111-git-bcde6b93cc.7z",
+            "upstreamUrl": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z",
+            "hashes": {
+                "windows-x64": "273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452"
+            }
+        },
+        "yt-dlp": {
+            "version": "2026.11.23",
+            "label": "yt-dlp",
+            "file": "yt-dlp.exe",
+            "upstreamUrl": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp.exe",
+            "hashes": {
+                "windows-x64": "622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c"
+            }
         }
     },
+    "mirrorBaseUrl": "https://github.com/jbimbl1/mpv-source-obs-plugin/releases/download/deps-20261201",
     "platformConfig": {
         "macos": {
             "bundleId": "com.jbimbl1.obs-mpv"

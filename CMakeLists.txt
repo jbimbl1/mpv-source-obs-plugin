@@ -54,6 +54,11 @@ target_include_directories(
 )
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
 
+if(OS_WINDOWS)
+  # Pinned libmpv DLL and yt-dlp that ship inside the Windows package.
+  include(libmpv)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
