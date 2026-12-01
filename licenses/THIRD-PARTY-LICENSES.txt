@@ -1,0 +1,65 @@
+obs-mpv: third-party components
+================================
+
+obs-mpv itself is licensed under the GNU General Public License, version 2 or
+(at your option) any later version; see LICENSE. This file lists the
+third-party components that are distributed with it or compiled into it, so
+that the package carries every notice those components require.
+
+The Windows package (obs-mpv-<version>-windows-x64.zip) bundles the first
+three components below next to obs-mpv.dll. The macOS and Linux packages
+bundle none of them: they use the mpv and yt-dlp installed on the system.
+Pinned versions and checksums for the bundled files are in buildspec.json.
+
+
+1. libmpv (libmpv-2.dll)                                   GPL-3.0-or-later
+------------------------------------------------------------------------------
+Build of the mpv media player library by shinchiro/mpv-winbuild-cmake,
+release 20261111, from mpv commit bcde6b93cc and FFmpeg commit cd4e96eb3,
+together with the libraries that build pulls in (libass, libplacebo, dav1d,
+and others). The build is distributed under the GNU General Public License,
+version 3; its text is in GPL-3.0.txt next to this file.
+
+Corresponding source:
+  https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261111
+    (build scripts; they pin every library that went into the DLL)
+  https://github.com/mpv-player/mpv/tree/bcde6b93cc
+  https://github.com/FFmpeg/FFmpeg/tree/cd4e96eb3
+A copy of these three source archives is kept with the binary in the
+"Dependencies" release of this repository, so they stay available after the
+upstream daily release is pruned:
+  https://github.com/jbimbl1/mpv-source-obs-plugin/releases/tag/deps-20261201
+
+Copyright (C) the mpv developers and the FFmpeg developers.
+
+
+2. yt-dlp (yt-dlp.exe)                                     Unlicense
+------------------------------------------------------------------------------
+yt-dlp release 2026.11.23, https://github.com/yt-dlp/yt-dlp.
+The yt-dlp code is released into the public domain (Unlicense). The Windows
+executable also embeds the Python runtime (PSF License, BSD-style) and the
+libraries yt-dlp depends on, which are distributed under permissive licenses;
+see https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE and the
+corresponding release page.
+
+
+3. Vulkan loader (vulkan-1.dll)                            Apache-2.0
+------------------------------------------------------------------------------
+From the LunarG Vulkan Runtime 1.4.363.0, https://vulkan.lunarg.com.
+Copyright (c) The Khronos Group Inc. and LunarG, Inc.
+License text: LICENSE-vulkan-runtime.txt next to this file.
+
+
+4. mpv client API headers (compiled in)                    ISC
+------------------------------------------------------------------------------
+include/mpv/client.h and render*.h from the mpv project, copyright (c) the
+mpv developers. ISC license, see include/mpv/LICENSE-ISC.txt in the source
+tree. No separate file is shipped in the binary packages because the headers
+are not distributed in them.
+
+
+5. OBS Studio (libobs, linked at runtime)                  GPL-2.0-or-later
+------------------------------------------------------------------------------
+obs-mpv is a plugin for OBS Studio, https://obsproject.com, and is built with
+the obsproject/obs-plugintemplate build system. Neither is distributed in
+these packages.
