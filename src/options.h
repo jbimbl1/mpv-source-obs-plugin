@@ -49,7 +49,7 @@ void options_set_file_exists(options_file_exists_fn fn);
 size_t options_ytdlp_extra_dirs(const char **out, size_t max);
 
 /*
- * Finds the yt-dlp executable (OS_YTDLP_EXE): `configured` if non-empty and
+ * Finds the yt-dlp executable (PLAT_YTDLP_EXE): `configured` if non-empty and
  * present, then `<plugin_dir>/yt-dlp[.exe]`, then options_ytdlp_extra_dirs(),
  * then each PATH entry. Writes the path to `out` and returns true, or writes
  * "" and returns false.

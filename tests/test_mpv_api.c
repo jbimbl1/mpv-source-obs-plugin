@@ -92,17 +92,17 @@ static void missing_hint_names_install_command(void)
 
 static void load_real_library_when_present(void)
 {
-	char dir[OS_PATH_MAX];
-	CHECK(os_plugin_dir(dir, sizeof(dir)));
-	char path[OS_PATH_MAX * 2];
+	char dir[PLAT_PATH_MAX];
+	CHECK(plat_plugin_dir(dir, sizeof(dir)));
+	char path[PLAT_PATH_MAX * 2];
 #ifdef _WIN32
-	snprintf(path, sizeof(path), "%s%clibmpv-2.dll", dir, OS_PATH_SEP);
+	snprintf(path, sizeof(path), "%s%clibmpv-2.dll", dir, PLAT_PATH_SEP);
 #elif defined(__APPLE__)
-	snprintf(path, sizeof(path), "%s%clibmpv.2.dylib", dir, OS_PATH_SEP);
+	snprintf(path, sizeof(path), "%s%clibmpv.2.dylib", dir, PLAT_PATH_SEP);
 #else
-	snprintf(path, sizeof(path), "%s%clibmpv.so.2", dir, OS_PATH_SEP);
+	snprintf(path, sizeof(path), "%s%clibmpv.so.2", dir, PLAT_PATH_SEP);
 #endif
-	if (!os_file_exists(path)) {
+	if (!plat_file_exists(path)) {
 		printf("SKIP load_real_library_when_present: %s not present\n", path);
 		return;
 	}

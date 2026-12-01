@@ -8,30 +8,30 @@
 
 #include <windows.h>
 
-struct os_thread {
+struct plat_thread {
 	HANDLE handle;
 	void (*fn)(void *);
 	void *arg;
 };
 
-struct os_mutex {
+struct plat_mutex {
 	CRITICAL_SECTION cs;
 };
 
-struct os_event {
+struct plat_event {
 	HANDLE handle;
 };
 
 static DWORD WINAPI thread_trampoline(LPVOID p)
 {
-	struct os_thread *t = p;
+	struct plat_thread *t = p;
 	t->fn(t->arg);
 	return 0;
 }
 
-os_thread_t *os_thread_create(void (*fn)(void *arg), void *arg)
+plat_thread_t *plat_thread_create(void (*fn)(void *arg), void *arg)
 {
-	struct os_thread *t = calloc(1, sizeof(*t));
+	struct plat_thread *t = calloc(1, sizeof(*t));
 	if (!t)
 		return NULL;
 	t->fn = fn;
@@ -44,7 +44,7 @@ os_thread_t *os_thread_create(void (*fn)(void *arg), void *arg)
 	return t;
 }
 
-void os_thread_join(os_thread_t *t)
+void plat_thread_join(plat_thread_t *t)
 {
 	if (!t)
 		return;
@@ -53,26 +53,26 @@ void os_thread_join(os_thread_t *t)
 	free(t);
 }
 
-os_mutex_t *os_mutex_create(void)
+plat_mutex_t *plat_mutex_create(void)
 {
-	struct os_mutex *m = calloc(1, sizeof(*m));
+	struct plat_mutex *m = calloc(1, sizeof(*m));
 	if (!m)
 		return NULL;
 	InitializeCriticalSection(&m->cs);
 	return m;
 }
 
-void os_mutex_lock(os_mutex_t *m)
+void plat_mutex_lock(plat_mutex_t *m)
 {
 	EnterCriticalSection(&m->cs);
 }
 
-void os_mutex_unlock(os_mutex_t *m)
+void plat_mutex_unlock(plat_mutex_t *m)
 {
 	LeaveCriticalSection(&m->cs);
 }
 
-void os_mutex_destroy(os_mutex_t *m)
+void plat_mutex_destroy(plat_mutex_t *m)
 {
 	if (!m)
 		return;
@@ -80,9 +80,9 @@ void os_mutex_destroy(os_mutex_t *m)
 	free(m);
 }
 
-os_event_t *os_event_create(bool manual_reset)
+plat_event_t *plat_event_create(bool manual_reset)
 {
-	struct os_event *e = calloc(1, sizeof(*e));
+	struct plat_event *e = calloc(1, sizeof(*e));
 	if (!e)
 		return NULL;
 	e->handle = CreateEventW(NULL, manual_reset ? TRUE : FALSE, FALSE, NULL);
@@ -93,23 +93,23 @@ os_event_t *os_event_create(bool manual_reset)
 	return e;
 }
 
-void os_event_set(os_event_t *e)
+void plat_event_set(plat_event_t *e)
 {
 	SetEvent(e->handle);
 }
 
-void os_event_reset(os_event_t *e)
+void plat_event_reset(plat_event_t *e)
 {
 	ResetEvent(e->handle);
 }
 
-bool os_event_wait(os_event_t *e, int timeout_ms)
+bool plat_event_wait(plat_event_t *e, int timeout_ms)
 {
 	DWORD ms = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
 	return WaitForSingleObject(e->handle, ms) == WAIT_OBJECT_0;
 }
 
-void os_event_destroy(os_event_t *e)
+void plat_event_destroy(plat_event_t *e)
 {
 	if (!e)
 		return;
@@ -117,12 +117,12 @@ void os_event_destroy(os_event_t *e)
 	free(e);
 }
 
-long os_atomic_add(volatile long *v, long delta)
+long plat_atomic_add(volatile long *v, long delta)
 {
 	return InterlockedAdd(v, delta);
 }
 
-uint64_t os_monotonic_ns(void)
+uint64_t plat_monotonic_ns(void)
 {
 	static LARGE_INTEGER freq;
 	LARGE_INTEGER t;
@@ -135,17 +135,17 @@ uint64_t os_monotonic_ns(void)
 	return sec * 1000000000ULL + rem * 1000000000ULL / (uint64_t)freq.QuadPart;
 }
 
-void os_sleep_ms(unsigned ms)
+void plat_sleep_ms(unsigned ms)
 {
 	Sleep(ms);
 }
 
-uint32_t os_pid(void)
+uint32_t plat_pid(void)
 {
 	return (uint32_t)GetCurrentProcessId();
 }
 
-bool os_plugin_dir(char *out, size_t out_size)
+bool plat_plugin_dir(char *out, size_t out_size)
 {
 	if (!out || out_size == 0)
 		return false;
@@ -153,12 +153,12 @@ bool os_plugin_dir(char *out, size_t out_size)
 
 	HMODULE self = NULL;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-				(LPCWSTR)&os_plugin_dir, &self))
+				(LPCWSTR)&plat_plugin_dir, &self))
 		return false;
 
-	wchar_t wpath[OS_PATH_MAX];
-	DWORD n = GetModuleFileNameW(self, wpath, OS_PATH_MAX);
-	if (n == 0 || n >= OS_PATH_MAX)
+	wchar_t wpath[PLAT_PATH_MAX];
+	DWORD n = GetModuleFileNameW(self, wpath, PLAT_PATH_MAX);
+	if (n == 0 || n >= PLAT_PATH_MAX)
 		return false;
 
 	wchar_t *slash = wcsrchr(wpath, L'\\');
@@ -191,7 +191,7 @@ static bool is_absolute(const char *path)
 	return (path[0] && path[1] == ':') || (path[0] == '\\' && path[1] == '\\');
 }
 
-void *os_dlopen(const char *path)
+void *plat_dlopen(const char *path)
 {
 	wchar_t *w = utf8_to_wide(path);
 	if (!w)
@@ -205,18 +205,18 @@ void *os_dlopen(const char *path)
 	return h;
 }
 
-void *os_dlsym(void *lib, const char *name)
+void *plat_dlsym(void *lib, const char *name)
 {
 	return (void *)GetProcAddress((HMODULE)lib, name);
 }
 
-void os_dlclose(void *lib)
+void plat_dlclose(void *lib)
 {
 	if (lib)
 		FreeLibrary((HMODULE)lib);
 }
 
-const char *os_dlerror(char *buf, size_t buf_size)
+const char *plat_dlerror(char *buf, size_t buf_size)
 {
 	if (!buf || buf_size == 0)
 		return buf;
@@ -232,7 +232,7 @@ const char *os_dlerror(char *buf, size_t buf_size)
 	return buf;
 }
 
-bool os_file_exists(const char *path)
+bool plat_file_exists(const char *path)
 {
 	if (!path || !path[0])
 		return false;
@@ -244,7 +244,7 @@ bool os_file_exists(const char *path)
 	return attrs != INVALID_FILE_ATTRIBUTES;
 }
 
-const char *os_getenv(const char *name)
+const char *plat_getenv(const char *name)
 {
 	const char *v = getenv(name);
 	return (v && v[0]) ? v : NULL;

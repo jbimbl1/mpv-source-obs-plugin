@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 struct audio_pipe {
-	char path[OS_PATH_MAX];
+	char path[PLAT_PATH_MAX];
 	int fd;           /* read end of the current connection, -1 when not connected */
 	int stop_pipe[2]; /* self-pipe: a byte here wakes poll() and marks stop */
 	volatile long stopped;
@@ -38,10 +38,10 @@ struct audio_pipe *audio_pipe_create(char *path, size_t path_size)
 	p->fd = -1;
 	p->stop_pipe[0] = p->stop_pipe[1] = -1;
 
-	const char *tmp = os_getenv("TMPDIR");
-	long n = os_atomic_add(&g_pipe_counter, 1);
+	const char *tmp = plat_getenv("TMPDIR");
+	long n = plat_atomic_add(&g_pipe_counter, 1);
 	int len = snprintf(p->path, sizeof(p->path), "%s%sobs-mpv-%lu-%ld.fifo", tmp ? tmp : "/tmp",
-			   (tmp && tmp[strlen(tmp) - 1] == '/') ? "" : "/", (unsigned long)os_pid(), n);
+			   (tmp && tmp[strlen(tmp) - 1] == '/') ? "" : "/", (unsigned long)plat_pid(), n);
 	if (len < 0 || (size_t)len >= sizeof(p->path) || (size_t)len >= path_size)
 		goto fail;
 	memcpy(path, p->path, (size_t)len + 1);
@@ -74,7 +74,7 @@ bool audio_pipe_connect(struct audio_pipe *p)
 		fd = open(p->path, O_RDONLY);
 	} while (fd < 0 && errno == EINTR && !audio_pipe_stopped(p));
 	if (fd < 0) {
-		os_sleep_ms(100); /* hard error (FIFO removed?): do not spin */
+		plat_sleep_ms(100); /* hard error (FIFO removed?): do not spin */
 		return false;
 	}
 	if (audio_pipe_stopped(p)) {
@@ -128,7 +128,7 @@ void audio_pipe_disconnect(struct audio_pipe *p)
 
 void audio_pipe_stop(struct audio_pipe *p)
 {
-	os_atomic_add(&p->stopped, 1);
+	plat_atomic_add(&p->stopped, 1);
 
 	/* Wake a poll() in read(). */
 	if (p->stop_pipe[1] >= 0) {

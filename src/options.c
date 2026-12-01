@@ -151,7 +151,7 @@ static bool try_candidate(const char *dir, size_t dir_len, char *out, size_t out
 	if (dir_len == 0)
 		return false;
 	bool has_sep = dir[dir_len - 1] == '\\' || dir[dir_len - 1] == '/';
-	int n = snprintf(out, out_size, "%.*s%s" OS_YTDLP_EXE, (int)dir_len, dir, has_sep ? "" : OS_PATH_SEP_STR);
+	int n = snprintf(out, out_size, "%.*s%s" PLAT_YTDLP_EXE, (int)dir_len, dir, has_sep ? "" : PLAT_PATH_SEP_STR);
 	if (n < 0 || (size_t)n >= out_size)
 		return false;
 	return file_exists(out);
@@ -169,8 +169,8 @@ size_t options_ytdlp_extra_dirs(const char **out, size_t max)
 	if (n < max)
 		out[n++] = "/usr/local/bin";
 #else
-	static char local_bin[OS_PATH_MAX];
-	const char *home = os_getenv("HOME");
+	static char local_bin[PLAT_PATH_MAX];
+	const char *home = plat_getenv("HOME");
 	if (home && n < max) {
 		snprintf(local_bin, sizeof(local_bin), "%s/.local/bin", home);
 		out[n++] = local_bin;
@@ -206,11 +206,11 @@ bool options_find_ytdlp(const char *configured, const char *plugin_dir, char *ou
 			return true;
 	}
 
-	const char *path = os_getenv("PATH");
+	const char *path = plat_getenv("PATH");
 	if (path) {
 		const char *p = path;
 		while (*p) {
-			const char *sep = strchr(p, OS_PATH_LIST_SEP);
+			const char *sep = strchr(p, PLAT_PATH_LIST_SEP);
 			const char *end = sep ? sep : p + strlen(p);
 			const char *b = p;
 			const char *e = end;

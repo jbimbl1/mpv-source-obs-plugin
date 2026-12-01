@@ -42,7 +42,7 @@ static client_t open_client(const char *path)
 			return h;
 		DWORD err = GetLastError();
 		if (err == ERROR_PIPE_BUSY || err == ERROR_FILE_NOT_FOUND)
-			os_sleep_ms(10);
+			plat_sleep_ms(10);
 		else
 			break;
 	}
@@ -78,7 +78,7 @@ static client_t open_client(const char *path)
 		if (fd >= 0)
 			return fd;
 		if (errno == ENOENT || errno == EINTR)
-			os_sleep_ms(10);
+			plat_sleep_ms(10);
 		else
 			break;
 	}
@@ -129,9 +129,9 @@ static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
 	(void)samples;
 	uint64_t expected = FAKE_NOW + (uint64_t)c->frames * 1000000000ULL / MPV_AUDIO_RATE;
 	if (ts != expected)
-		os_atomic_add(&c->bad_timestamp, 1);
-	os_atomic_add(&c->frames, (long)frames);
-	os_atomic_add(&c->calls, 1);
+		plat_atomic_add(&c->bad_timestamp, 1);
+	plat_atomic_add(&c->frames, (long)frames);
+	plat_atomic_add(&c->calls, 1);
 }
 
 static bool wait_frames(struct capture *c, long expected)
@@ -139,14 +139,14 @@ static bool wait_frames(struct capture *c, long expected)
 	for (int i = 0; i < 300; i++) {
 		if (c->frames >= expected)
 			return true;
-		os_sleep_ms(10);
+		plat_sleep_ms(10);
 	}
 	return false;
 }
 
 static uint64_t ms_since(uint64_t t0)
 {
-	return (os_monotonic_ns() - t0) / 1000000ULL;
+	return (plat_monotonic_ns() - t0) / 1000000ULL;
 }
 
 /* ------------------------------------------------------------------ tests */
@@ -166,7 +166,7 @@ static void delivers_frames_and_carries_remainder(void)
 	char data[800];
 	memset(data, 0, sizeof(data));
 	CHECK(write_all(h, data, 401));
-	os_sleep_ms(50); /* make the second write land in a separate read */
+	plat_sleep_ms(50); /* make the second write land in a separate read */
 	CHECK(write_all(h, data + 401, 399));
 
 	CHECK(wait_frames(&cap, 100));
@@ -213,7 +213,7 @@ static void destroy_while_waiting_for_client(void)
 	struct capture cap = {0};
 	struct mpv_audio *a = mpv_audio_create(on_audio, &cap);
 	CHECK(a != NULL);
-	uint64_t t0 = os_monotonic_ns();
+	uint64_t t0 = plat_monotonic_ns();
 	mpv_audio_destroy(a);
 	CHECK(ms_since(t0) < 2000);
 }
@@ -227,8 +227,8 @@ static void destroy_while_client_connected_and_silent(void)
 		return;
 	client_t h = open_client(mpv_audio_pipe_path(a));
 	CHECK(h != CLIENT_INVALID);
-	os_sleep_ms(50);
-	uint64_t t0 = os_monotonic_ns();
+	plat_sleep_ms(50);
+	uint64_t t0 = plat_monotonic_ns();
 	mpv_audio_destroy(a);
 	CHECK(ms_since(t0) < 2000);
 	close_client(h);
@@ -261,8 +261,8 @@ static void pipe_paths_are_unique(void)
 static void create_replaces_stale_fifo(void)
 {
 #ifndef _WIN32
-	const char *tmp = os_getenv("TMPDIR");
-	char path[OS_PATH_MAX];
+	const char *tmp = plat_getenv("TMPDIR");
+	char path[PLAT_PATH_MAX];
 	snprintf(path, sizeof(path), "%s/obs-mpv-stale-test.fifo", tmp ? tmp : "/tmp");
 
 	FILE *f = fopen(path, "w"); /* a stale regular file where the FIFO must go */
@@ -284,7 +284,7 @@ static void fifo_removed_after_destroy(void)
 	CHECK(a != NULL);
 	if (!a)
 		return;
-	char path[OS_PATH_MAX];
+	char path[PLAT_PATH_MAX];
 	snprintf(path, sizeof(path), "%s", mpv_audio_pipe_path(a));
 	struct stat st;
 	CHECK(stat(path, &st) == 0 && S_ISFIFO(st.st_mode));

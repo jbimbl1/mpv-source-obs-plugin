@@ -39,7 +39,7 @@ static void add_candidate(struct mpv_api_candidates *out, const char *path)
 {
 	if (!path || !path[0] || out->count >= MPV_API_MAX_CANDIDATES)
 		return;
-	snprintf(out->path[out->count], OS_PATH_MAX, "%s", path);
+	snprintf(out->path[out->count], PLAT_PATH_MAX, "%s", path);
 	out->count++;
 }
 
@@ -49,7 +49,7 @@ void mpv_api_candidates(const char *plugin_dir, const char *env_override, struct
 #ifdef _WIN32
 	(void)env_override;
 	if (plugin_dir && plugin_dir[0]) {
-		char p[OS_PATH_MAX];
+		char p[PLAT_PATH_MAX];
 		snprintf(p, sizeof(p), "%s\\libmpv-2.dll", plugin_dir);
 		add_candidate(out, p);
 	}
@@ -77,7 +77,7 @@ void mpv_api_unload(void)
 {
 	memset(&mpvapi, 0, sizeof(mpvapi));
 	if (g_lib) {
-		os_dlclose(g_lib);
+		plat_dlclose(g_lib);
 		g_lib = NULL;
 	}
 }
@@ -87,19 +87,19 @@ bool mpv_api_load_path(const char *path, char *err, size_t err_size)
 	char reason[512];
 	mpv_api_unload();
 
-	void *lib = os_dlopen(path);
+	void *lib = plat_dlopen(path);
 	if (!lib) {
-		snprintf(err, err_size, "%s: %s", path, os_dlerror(reason, sizeof(reason)));
+		snprintf(err, err_size, "%s: %s", path, plat_dlerror(reason, sizeof(reason)));
 		return false;
 	}
 
 	struct mpv_api table;
 	memset(&table, 0, sizeof(table));
 	for (size_t i = 0; i < sizeof(syms) / sizeof(syms[0]); i++) {
-		void *fn = os_dlsym(lib, syms[i].name);
+		void *fn = plat_dlsym(lib, syms[i].name);
 		if (!fn) {
 			snprintf(err, err_size, "%s: missing symbol %s", path, syms[i].name);
-			os_dlclose(lib);
+			plat_dlclose(lib);
 			return false;
 		}
 		memcpy((char *)&table + syms[i].offset, &fn, sizeof(fn));
@@ -110,7 +110,7 @@ bool mpv_api_load_path(const char *path, char *err, size_t err_size)
 		snprintf(err, err_size, "%s: client API %lu.%lu is older than the required %lu.%lu", path,
 			 version >> 16, version & 0xffff, (unsigned long)(MPV_API_MIN_VERSION >> 16),
 			 (unsigned long)(MPV_API_MIN_VERSION & 0xffff));
-		os_dlclose(lib);
+		plat_dlclose(lib);
 		return false;
 	}
 
@@ -124,13 +124,13 @@ bool mpv_api_load_path(const char *path, char *err, size_t err_size)
 bool mpv_api_load(const char *plugin_dir, char *err, size_t err_size)
 {
 	struct mpv_api_candidates c;
-	mpv_api_candidates(plugin_dir, os_getenv("OBS_MPV_LIBMPV"), &c);
+	mpv_api_candidates(plugin_dir, plat_getenv("OBS_MPV_LIBMPV"), &c);
 
 	size_t used = 0;
 	if (err_size)
 		err[0] = 0;
 	for (size_t i = 0; i < c.count; i++) {
-		char line[OS_PATH_MAX + 512];
+		char line[PLAT_PATH_MAX + 512];
 		if (mpv_api_load_path(c.path[i], line, sizeof(line)))
 			return true;
 		if (used < err_size) {

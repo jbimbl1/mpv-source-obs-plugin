@@ -34,13 +34,13 @@ struct mpv_player {
 	bool loop;
 	bool shuffle;
 
-	os_thread_t *event_thread;
-	os_thread_t *render_thread;
+	plat_thread_t *event_thread;
+	plat_thread_t *render_thread;
 	volatile bool stop;
-	os_event_t *render_event; /* auto-reset */
+	plat_event_t *render_event; /* auto-reset */
 
 	/* Observed state, guarded by lock. */
-	os_mutex_t *lock;
+	plat_mutex_t *lock;
 	int64_t dwidth;
 	int64_t dheight;
 	bool pause;
@@ -78,7 +78,7 @@ static void logf_(struct mpv_player *p, int level, const char *fmt, ...)
 static void on_render_update(void *ud)
 {
 	struct mpv_player *p = ud;
-	os_event_set(p->render_event);
+	plat_event_set(p->render_event);
 }
 
 static bool ensure_buffer(struct mpv_player *p, uint32_t w, uint32_t h)
@@ -101,10 +101,10 @@ static bool ensure_buffer(struct mpv_player *p, uint32_t w, uint32_t h)
 
 static void render_frame(struct mpv_player *p)
 {
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	int64_t w = p->dwidth;
 	int64_t h = p->dheight;
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 
 	if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
 		w = FALLBACK_WIDTH;
@@ -142,7 +142,7 @@ static void render_thread_fn(void *arg)
 	struct mpv_player *p = arg;
 
 	while (!p->stop) {
-		if (!os_event_wait(p->render_event, 100))
+		if (!plat_event_wait(p->render_event, 100))
 			continue;
 		if (p->stop)
 			break;
@@ -196,7 +196,7 @@ static void handle_property(struct mpv_player *p, mpv_event_property *prop, uint
 	bool has_video_changed = false;
 	bool has_video = false;
 
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	switch ((enum observed_prop)id) {
 	case PROP_DWIDTH:
 	case PROP_DHEIGHT: {
@@ -228,7 +228,7 @@ static void handle_property(struct mpv_player *p, mpv_event_property *prop, uint
 		p->time_pos = prop->format == MPV_FORMAT_DOUBLE ? *(double *)prop->data : 0.0;
 		break;
 	}
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 
 	if (has_video_changed && p->cb.on_has_video)
 		p->cb.on_has_video(p->cb.userdata, has_video);
@@ -259,11 +259,11 @@ static void event_thread_fn(void *arg)
 			break;
 		}
 		case MPV_EVENT_START_FILE:
-			os_mutex_lock(p->lock);
+			plat_mutex_lock(p->lock);
 			p->started_once = true;
 			p->ended = false;
 			p->stopped_by_user = false;
-			os_mutex_unlock(p->lock);
+			plat_mutex_unlock(p->lock);
 			if (p->cb.on_media_started)
 				p->cb.on_media_started(p->cb.userdata);
 			break;
@@ -275,12 +275,12 @@ static void event_thread_fn(void *arg)
 		}
 		case MPV_EVENT_IDLE: {
 			bool notify = false;
-			os_mutex_lock(p->lock);
+			plat_mutex_lock(p->lock);
 			if (p->started_once && !p->ended) {
 				p->ended = true;
 				notify = true;
 			}
-			os_mutex_unlock(p->lock);
+			plat_mutex_unlock(p->lock);
 			if (notify && p->cb.on_media_ended)
 				p->cb.on_media_ended(p->cb.userdata);
 			break;
@@ -344,8 +344,8 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 	p->playlist = bzalloc(sizeof(char *) * (cfg->playlist_count + 1));
 	for (size_t i = 0; i < cfg->playlist_count; i++)
 		p->playlist[i] = bstrdup(cfg->playlist[i]);
-	p->lock = os_mutex_create();
-	p->render_event = os_event_create(false);
+	p->lock = plat_mutex_create();
+	p->render_event = plat_event_create(false);
 	if (!p->lock || !p->render_event) {
 		logf_(p, LOG_ERROR, "mutex/event creation failed");
 		goto fail;
@@ -426,13 +426,13 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 	}
 	mpvapi.render_context_set_update_callback(p->rctx, on_render_update, p);
 
-	p->render_thread = os_thread_create(render_thread_fn, p);
+	p->render_thread = plat_thread_create(render_thread_fn, p);
 	if (!p->render_thread) {
 		logf_(p, LOG_ERROR, "failed to start render thread");
 		goto fail;
 	}
 
-	p->event_thread = os_thread_create(event_thread_fn, p);
+	p->event_thread = plat_thread_create(event_thread_fn, p);
 	if (!p->event_thread) {
 		logf_(p, LOG_ERROR, "failed to start event thread");
 		goto fail;
@@ -462,21 +462,21 @@ void mpv_player_destroy(struct mpv_player *p)
 	if (p->rctx)
 		mpvapi.render_context_set_update_callback(p->rctx, NULL, NULL);
 	if (p->render_thread) {
-		os_event_set(p->render_event);
-		os_thread_join(p->render_thread);
+		plat_event_set(p->render_event);
+		plat_thread_join(p->render_thread);
 	}
 	if (p->rctx)
 		mpvapi.render_context_free(p->rctx);
 
 	if (p->event_thread) {
 		mpvapi.wakeup(p->mpv);
-		os_thread_join(p->event_thread);
+		plat_thread_join(p->event_thread);
 	}
 	if (p->mpv)
 		mpvapi.terminate_destroy(p->mpv);
 
-	os_event_destroy(p->render_event);
-	os_mutex_destroy(p->lock);
+	plat_event_destroy(p->render_event);
+	plat_mutex_destroy(p->lock);
 
 	for (size_t i = 0; i < p->playlist_count; i++)
 		bfree(p->playlist[i]);
@@ -507,9 +507,9 @@ void mpv_player_stop(struct mpv_player *p)
 {
 	if (!p)
 		return;
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	p->stopped_by_user = true;
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 	const char *cmd[] = {"stop", NULL};
 	command(p, cmd);
 }
@@ -542,9 +542,9 @@ int64_t mpv_player_duration_ms(struct mpv_player *p)
 {
 	if (!p)
 		return 0;
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	double d = p->duration;
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 	return d > 0 ? (int64_t)(d * 1000.0) : 0;
 }
 
@@ -552,9 +552,9 @@ int64_t mpv_player_time_ms(struct mpv_player *p)
 {
 	if (!p)
 		return 0;
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	double t = p->time_pos;
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 	return t > 0 ? (int64_t)(t * 1000.0) : 0;
 }
 
@@ -571,7 +571,7 @@ enum obs_media_state mpv_player_state(struct mpv_player *p)
 	if (!p)
 		return OBS_MEDIA_STATE_NONE;
 
-	os_mutex_lock(p->lock);
+	plat_mutex_lock(p->lock);
 	enum obs_media_state s;
 	if (!p->started_once)
 		s = OBS_MEDIA_STATE_OPENING;
@@ -583,6 +583,6 @@ enum obs_media_state mpv_player_state(struct mpv_player *p)
 		s = OBS_MEDIA_STATE_BUFFERING;
 	else
 		s = OBS_MEDIA_STATE_PLAYING;
-	os_mutex_unlock(p->lock);
+	plat_mutex_unlock(p->lock);
 	return s;
 }

@@ -14,9 +14,9 @@
 #define STAMP_MAX_BEHIND_NS 300000000ULL
 
 struct mpv_audio {
-	char path[OS_PATH_MAX];
+	char path[PLAT_PATH_MAX];
 	struct audio_pipe *pipe;
-	os_thread_t *thread;
+	plat_thread_t *thread;
 	mpv_audio_cb cb;
 	void *userdata;
 	mpv_audio_clock_fn now;
@@ -40,7 +40,7 @@ static void sleep_ns(struct mpv_audio *a, uint64_t ns)
 	unsigned ms = (unsigned)(ns / 1000000ULL);
 	while (ms && !audio_pipe_stopped(a->pipe)) {
 		unsigned slice = ms > 20 ? 20 : ms;
-		os_sleep_ms(slice);
+		plat_sleep_ms(slice);
 		ms -= slice;
 	}
 }
@@ -111,13 +111,13 @@ struct mpv_audio *mpv_audio_create(mpv_audio_cb cb, void *userdata)
 
 	a->cb = cb;
 	a->userdata = userdata;
-	a->now = os_monotonic_ns;
+	a->now = plat_monotonic_ns;
 
 	a->pipe = audio_pipe_create(a->path, sizeof(a->path));
 	if (!a->pipe)
 		goto fail;
 
-	a->thread = os_thread_create(reader_thread, a);
+	a->thread = plat_thread_create(reader_thread, a);
 	if (!a->thread)
 		goto fail;
 
@@ -137,7 +137,7 @@ const char *mpv_audio_pipe_path(const struct mpv_audio *a)
 void mpv_audio_set_clock(struct mpv_audio *a, mpv_audio_clock_fn now)
 {
 	if (a)
-		a->now = now ? now : os_monotonic_ns;
+		a->now = now ? now : plat_monotonic_ns;
 }
 
 void mpv_audio_destroy(struct mpv_audio *a)
@@ -146,7 +146,7 @@ void mpv_audio_destroy(struct mpv_audio *a)
 		return;
 
 	audio_pipe_stop(a->pipe);
-	os_thread_join(a->thread);
+	plat_thread_join(a->thread);
 	audio_pipe_destroy(a->pipe);
 	free(a);
 }

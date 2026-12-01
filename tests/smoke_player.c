@@ -37,7 +37,7 @@ static void on_frame(void *ud, const uint8_t *bgr0, uint32_t w, uint32_t h, uint
 	g_last_frame_ts = ts;
 	g_w = w;
 	g_h = h;
-	os_atomic_add(&g_frames, 1);
+	plat_atomic_add(&g_frames, 1);
 }
 
 static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
@@ -47,20 +47,20 @@ static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
 	if (!g_first_audio_ts)
 		g_first_audio_ts = ts;
 	g_last_audio_ts = ts;
-	os_atomic_add(&g_audio_frames, (long)frames);
+	plat_atomic_add(&g_audio_frames, (long)frames);
 }
 
 static void on_started(void *ud)
 {
 	(void)ud;
-	os_atomic_add(&g_started, 1);
+	plat_atomic_add(&g_started, 1);
 	printf("[event] media started\n");
 }
 
 static void on_ended(void *ud)
 {
 	(void)ud;
-	os_atomic_add(&g_ended, 1);
+	plat_atomic_add(&g_ended, 1);
 	printf("[event] media ended\n");
 }
 
@@ -86,8 +86,8 @@ int main(int argc, char **argv)
 	const char *url = argv[1];
 	int seconds = argc > 2 ? atoi(argv[2]) : 12;
 
-	char exe[OS_PATH_MAX];
-	if (!os_plugin_dir(exe, sizeof(exe)))
+	char exe[PLAT_PATH_MAX];
+	if (!plat_plugin_dir(exe, sizeof(exe)))
 		exe[0] = 0;
 
 	char err[4096];
@@ -129,7 +129,7 @@ int main(int argc, char **argv)
 		.shuffle = false,
 	};
 
-	uint64_t t0 = os_monotonic_ns();
+	uint64_t t0 = plat_monotonic_ns();
 	struct mpv_player *p = mpv_player_create(&cfg, &cb);
 	if (!p) {
 		fprintf(stderr, "player creation failed\n");
@@ -137,8 +137,8 @@ int main(int argc, char **argv)
 	}
 
 	for (int i = 1; i <= seconds; i++) {
-		os_sleep_ms(1000);
-		double el = (double)(os_monotonic_ns() - t0) / 1e9;
+		plat_sleep_ms(1000);
+		double el = (double)(plat_monotonic_ns() - t0) / 1e9;
 		printf("t=%5.1fs frames=%ld (%ux%u) audio_frames=%ld (%.2fs) state=%d time=%lld/%lld ms\n", el,
 		       g_frames, g_w, g_h, g_audio_frames, g_audio_frames / 48000.0, (int)mpv_player_state(p),
 		       (long long)mpv_player_time_ms(p), (long long)mpv_player_duration_ms(p));
@@ -147,19 +147,19 @@ int main(int argc, char **argv)
 
 	/* Exercise the controls once. */
 	mpv_player_set_pause(p, true);
-	os_sleep_ms(500);
+	plat_sleep_ms(500);
 	long frames_paused = g_frames;
-	os_sleep_ms(700);
+	plat_sleep_ms(700);
 	long frames_paused2 = g_frames;
 	mpv_player_set_pause(p, false);
 	mpv_player_seek_ms(p, 5000);
-	os_sleep_ms(1500);
+	plat_sleep_ms(1500);
 
-	uint64_t now = os_monotonic_ns();
+	uint64_t now = plat_monotonic_ns();
 	printf("destroying player...\n");
 	fflush(stdout);
 	mpv_player_destroy(p);
-	uint64_t t1 = os_monotonic_ns();
+	uint64_t t1 = plat_monotonic_ns();
 	mpv_audio_destroy(g_audio);
 	options_list_free(&opts);
 	mpv_api_unload();

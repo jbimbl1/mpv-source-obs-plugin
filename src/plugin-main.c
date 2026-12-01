@@ -30,7 +30,7 @@ MODULE_EXPORT const char *obs_module_description(void)
 	return "Media source that plays files, streams and YouTube URLs through libmpv";
 }
 
-static char plugin_dir[OS_PATH_MAX];
+static char plugin_dir[PLAT_PATH_MAX];
 
 const char *obs_mpv_plugin_dir(void)
 {
@@ -39,7 +39,7 @@ const char *obs_mpv_plugin_dir(void)
 
 bool obs_module_load(void)
 {
-	if (!os_plugin_dir(plugin_dir, sizeof(plugin_dir))) {
+	if (!plat_plugin_dir(plugin_dir, sizeof(plugin_dir))) {
 		plugin_dir[0] = 0;
 		blog(LOG_WARNING, "[obs-mpv] could not determine the plugin directory");
 	}

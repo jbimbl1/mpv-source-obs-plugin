@@ -34,7 +34,7 @@ struct mpv_source {
 	obs_source_t *source;
 
 	/* Guards player/audio against concurrent create/destroy from the UI vs. show/hide. */
-	os_mutex_t *lock;
+	plat_mutex_t *lock;
 	struct mpv_player *player;
 	struct mpv_audio *audio;
 
@@ -115,9 +115,9 @@ static void stop_player_locked(struct mpv_source *s)
 	struct mpv_player *player = s->player;
 	s->player = NULL;
 	/* Player threads may still call on_has_video → takes s->lock; release while joining. */
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 	mpv_player_destroy(player);
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 
 	if (s->audio) {
 		mpv_audio_destroy(s->audio);
@@ -223,7 +223,7 @@ static void read_settings_locked(struct mpv_source *s, obs_data_t *settings)
 		blog(LOG_INFO, "[obs-mpv] '%s': using yt-dlp at %s", obs_source_get_name(s->source), s->ytdlp_path);
 	} else {
 		blog(LOG_WARNING,
-		     "[obs-mpv] '%s': " OS_YTDLP_EXE " not found (setting, plugin folder, PATH); "
+		     "[obs-mpv] '%s': " PLAT_YTDLP_EXE " not found (setting, plugin folder, PATH); "
 		     "YouTube URLs will not play until it is installed",
 		     obs_source_get_name(s->source));
 	}
@@ -298,20 +298,20 @@ static obs_properties_t *mpv_source_get_properties(void *data)
 static void mpv_source_update(void *data, obs_data_t *settings)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	read_settings_locked(s, settings);
 	if (should_play_now(s))
 		start_player_locked(s, false);
 	else if (s->player)
 		stop_player_locked(s);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void *mpv_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct mpv_source *s = bzalloc(sizeof(*s));
 	s->source = source;
-	s->lock = os_mutex_create();
+	s->lock = plat_mutex_create();
 	options_list_init(&s->options);
 	s->shown = obs_source_showing(source);
 	mpv_source_update(s, settings);
@@ -321,21 +321,21 @@ static void *mpv_source_create(obs_data_t *settings, obs_source_t *source)
 static void mpv_source_destroy(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	if (s->player)
 		stop_player_locked(s);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 
 	free_playlist(s);
 	options_list_free(&s->options);
-	os_mutex_destroy(s->lock);
+	plat_mutex_destroy(s->lock);
 	bfree(s);
 }
 
 static void mpv_source_show(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	s->shown = true;
 	switch (s->behavior) {
 	case BEHAVIOR_STOP_RESTART:
@@ -355,13 +355,13 @@ static void mpv_source_show(void *data)
 			start_player_locked(s, false);
 		break;
 	}
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void mpv_source_hide(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	s->shown = false;
 	switch (s->behavior) {
 	case BEHAVIOR_STOP_RESTART:
@@ -376,7 +376,7 @@ static void mpv_source_hide(void *data)
 	case BEHAVIOR_ALWAYS_PLAY:
 		break;
 	}
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 /* Media controls. The player pointer is only replaced under s->lock. */
@@ -384,82 +384,82 @@ static void mpv_source_hide(void *data)
 static void mpv_source_play_pause(void *data, bool pause)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	if (!s->player && !pause)
 		start_player_locked(s, false);
 	else
 		mpv_player_set_pause(s->player, pause);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void mpv_source_restart(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	if (s->player)
 		mpv_player_restart(s->player);
 	else
 		start_player_locked(s, false);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void mpv_source_stop(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	mpv_player_stop(s->player);
 	obs_source_output_video(s->source, NULL);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void mpv_source_next(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	mpv_player_next(s->player);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static void mpv_source_previous(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	mpv_player_prev(s->player);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static int64_t mpv_source_get_duration(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	int64_t v = mpv_player_duration_ms(s->player);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 	return v;
 }
 
 static int64_t mpv_source_get_time(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	int64_t v = mpv_player_time_ms(s->player);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 	return v;
 }
 
 static void mpv_source_set_time(void *data, int64_t ms)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	mpv_player_seek_ms(s->player, ms);
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 }
 
 static enum obs_media_state mpv_source_get_state(void *data)
 {
 	struct mpv_source *s = data;
-	os_mutex_lock(s->lock);
+	plat_mutex_lock(s->lock);
 	enum obs_media_state st = s->player ? mpv_player_state(s->player) : OBS_MEDIA_STATE_STOPPED;
-	os_mutex_unlock(s->lock);
+	plat_mutex_unlock(s->lock);
 	return st;
 }
 

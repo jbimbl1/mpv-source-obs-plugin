@@ -24,8 +24,8 @@ struct audio_pipe *audio_pipe_create(char *path, size_t path_size)
 	if (!p)
 		return NULL;
 
-	long n = os_atomic_add(&g_pipe_counter, 1);
-	snprintf(path, path_size, "\\\\.\\pipe\\obs-mpv-%lu-%ld", (unsigned long)os_pid(), n);
+	long n = plat_atomic_add(&g_pipe_counter, 1);
+	snprintf(path, path_size, "\\\\.\\pipe\\obs-mpv-%lu-%ld", (unsigned long)plat_pid(), n);
 
 	p->pipe = CreateNamedPipeA(path, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED,
 				   PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0,
@@ -83,7 +83,7 @@ bool audio_pipe_connect(struct audio_pipe *p)
 		return true;
 	if (err != ERROR_IO_PENDING) {
 		/* Hard error: back off so a caller that retries does not spin. */
-		os_sleep_ms(100);
+		plat_sleep_ms(100);
 		return false;
 	}
 

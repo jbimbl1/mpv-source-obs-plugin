@@ -50,7 +50,7 @@ extern struct mpv_api mpvapi;
 #define MPV_API_MAX_CANDIDATES 8
 
 struct mpv_api_candidates {
-	char path[MPV_API_MAX_CANDIDATES][OS_PATH_MAX];
+	char path[MPV_API_MAX_CANDIDATES][PLAT_PATH_MAX];
 	size_t count;
 };
 

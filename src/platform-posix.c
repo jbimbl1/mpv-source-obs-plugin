@@ -14,17 +14,17 @@
 #include <time.h>
 #include <unistd.h>
 
-struct os_thread {
+struct plat_thread {
 	pthread_t thread;
 	void (*fn)(void *);
 	void *arg;
 };
 
-struct os_mutex {
+struct plat_mutex {
 	pthread_mutex_t mutex;
 };
 
-struct os_event {
+struct plat_event {
 	pthread_mutex_t mutex;
 	pthread_cond_t cond;
 	bool signaled;
@@ -33,14 +33,14 @@ struct os_event {
 
 static void *thread_trampoline(void *p)
 {
-	struct os_thread *t = p;
+	struct plat_thread *t = p;
 	t->fn(t->arg);
 	return NULL;
 }
 
-os_thread_t *os_thread_create(void (*fn)(void *arg), void *arg)
+plat_thread_t *plat_thread_create(void (*fn)(void *arg), void *arg)
 {
-	struct os_thread *t = calloc(1, sizeof(*t));
+	struct plat_thread *t = calloc(1, sizeof(*t));
 	if (!t)
 		return NULL;
 	t->fn = fn;
@@ -52,7 +52,7 @@ os_thread_t *os_thread_create(void (*fn)(void *arg), void *arg)
 	return t;
 }
 
-void os_thread_join(os_thread_t *t)
+void plat_thread_join(plat_thread_t *t)
 {
 	if (!t)
 		return;
@@ -60,9 +60,9 @@ void os_thread_join(os_thread_t *t)
 	free(t);
 }
 
-os_mutex_t *os_mutex_create(void)
+plat_mutex_t *plat_mutex_create(void)
 {
-	struct os_mutex *m = calloc(1, sizeof(*m));
+	struct plat_mutex *m = calloc(1, sizeof(*m));
 	if (!m)
 		return NULL;
 	if (pthread_mutex_init(&m->mutex, NULL) != 0) {
@@ -72,17 +72,17 @@ os_mutex_t *os_mutex_create(void)
 	return m;
 }
 
-void os_mutex_lock(os_mutex_t *m)
+void plat_mutex_lock(plat_mutex_t *m)
 {
 	pthread_mutex_lock(&m->mutex);
 }
 
-void os_mutex_unlock(os_mutex_t *m)
+void plat_mutex_unlock(plat_mutex_t *m)
 {
 	pthread_mutex_unlock(&m->mutex);
 }
 
-void os_mutex_destroy(os_mutex_t *m)
+void plat_mutex_destroy(plat_mutex_t *m)
 {
 	if (!m)
 		return;
@@ -90,9 +90,9 @@ void os_mutex_destroy(os_mutex_t *m)
 	free(m);
 }
 
-os_event_t *os_event_create(bool manual_reset)
+plat_event_t *plat_event_create(bool manual_reset)
 {
-	struct os_event *e = calloc(1, sizeof(*e));
+	struct plat_event *e = calloc(1, sizeof(*e));
 	if (!e)
 		return NULL;
 	e->manual_reset = manual_reset;
@@ -108,7 +108,7 @@ os_event_t *os_event_create(bool manual_reset)
 	return e;
 }
 
-void os_event_set(os_event_t *e)
+void plat_event_set(plat_event_t *e)
 {
 	pthread_mutex_lock(&e->mutex);
 	e->signaled = true;
@@ -116,14 +116,14 @@ void os_event_set(os_event_t *e)
 	pthread_mutex_unlock(&e->mutex);
 }
 
-void os_event_reset(os_event_t *e)
+void plat_event_reset(plat_event_t *e)
 {
 	pthread_mutex_lock(&e->mutex);
 	e->signaled = false;
 	pthread_mutex_unlock(&e->mutex);
 }
 
-bool os_event_wait(os_event_t *e, int timeout_ms)
+bool plat_event_wait(plat_event_t *e, int timeout_ms)
 {
 	struct timespec deadline;
 	if (timeout_ms >= 0) {
@@ -153,7 +153,7 @@ bool os_event_wait(os_event_t *e, int timeout_ms)
 	return got;
 }
 
-void os_event_destroy(os_event_t *e)
+void plat_event_destroy(plat_event_t *e)
 {
 	if (!e)
 		return;
@@ -162,19 +162,19 @@ void os_event_destroy(os_event_t *e)
 	free(e);
 }
 
-long os_atomic_add(volatile long *v, long delta)
+long plat_atomic_add(volatile long *v, long delta)
 {
 	return __atomic_add_fetch(v, delta, __ATOMIC_SEQ_CST);
 }
 
-uint64_t os_monotonic_ns(void)
+uint64_t plat_monotonic_ns(void)
 {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-void os_sleep_ms(unsigned ms)
+void plat_sleep_ms(unsigned ms)
 {
 	struct timespec ts;
 	ts.tv_sec = ms / 1000;
@@ -183,23 +183,23 @@ void os_sleep_ms(unsigned ms)
 		;
 }
 
-uint32_t os_pid(void)
+uint32_t plat_pid(void)
 {
 	return (uint32_t)getpid();
 }
 
-bool os_plugin_dir(char *out, size_t out_size)
+bool plat_plugin_dir(char *out, size_t out_size)
 {
 	if (!out || out_size == 0)
 		return false;
 	out[0] = 0;
 
 	Dl_info info;
-	if (!dladdr((void *)&os_plugin_dir, &info) || !info.dli_fname || !info.dli_fname[0])
+	if (!dladdr((void *)&plat_plugin_dir, &info) || !info.dli_fname || !info.dli_fname[0])
 		return false;
 
 	/* dli_fname may be relative (e.g. an executable started as ./test); resolve it. */
-	char resolved[OS_PATH_MAX];
+	char resolved[PLAT_PATH_MAX];
 	const char *full = realpath(info.dli_fname, resolved) ? resolved : info.dli_fname;
 
 	const char *slash = strrchr(full, '/');
@@ -218,23 +218,23 @@ bool os_plugin_dir(char *out, size_t out_size)
 	return true;
 }
 
-void *os_dlopen(const char *path)
+void *plat_dlopen(const char *path)
 {
 	return dlopen(path, RTLD_NOW | RTLD_LOCAL);
 }
 
-void *os_dlsym(void *lib, const char *name)
+void *plat_dlsym(void *lib, const char *name)
 {
 	return dlsym(lib, name);
 }
 
-void os_dlclose(void *lib)
+void plat_dlclose(void *lib)
 {
 	if (lib)
 		dlclose(lib);
 }
 
-const char *os_dlerror(char *buf, size_t buf_size)
+const char *plat_dlerror(char *buf, size_t buf_size)
 {
 	if (!buf || buf_size == 0)
 		return buf;
@@ -243,12 +243,12 @@ const char *os_dlerror(char *buf, size_t buf_size)
 	return buf;
 }
 
-bool os_file_exists(const char *path)
+bool plat_file_exists(const char *path)
 {
 	return path && path[0] && access(path, F_OK) == 0;
 }
 
-const char *os_getenv(const char *name)
+const char *plat_getenv(const char *name)
 {
 	const char *v = getenv(name);
 	return (v && v[0]) ? v : NULL;
