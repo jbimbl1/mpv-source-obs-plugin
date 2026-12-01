@@ -14,9 +14,6 @@ or cards — only the video and audio reach your scene.
 ## Requirements
 
 - OBS Studio **31 or newer**.
-- Windows: the Vulkan runtime (`vulkan-1.dll`), which every current Intel, AMD and
-  NVIDIA graphics driver installs. The bundled libmpv needs it; without it OBS
-  logs `libmpv not found` with that file named.
 - Windows 10/11 x64, macOS 12 or newer (Apple Silicon or Intel), or Ubuntu 24.04
   x86_64 with OBS from the [obsproject PPA](https://launchpad.net/~obsproject/+archive/ubuntu/obs-studio).
 - **yt-dlp** for YouTube and other sites (mpv itself uses it). The Windows
@@ -36,8 +33,8 @@ Download the package for your system from the
    (the zip already contains the `obs-mpv` folder).
 4. Start OBS and add an **mpv Media** source.
 
-The zip contains libmpv and yt-dlp. The only other requirement is the Vulkan
-runtime (`vulkan-1.dll`), which current graphics drivers install; see Requirements.
+The zip contains libmpv, yt-dlp and the Vulkan loader (`vulkan-1.dll`) that
+libmpv needs, so nothing else has to be installed.
 
 ### macOS
 
@@ -154,8 +151,10 @@ workflow, because the upstream daily builds are pruned after a few weeks.
 - libmpv is loaded at runtime through a small function table. Windows ships
   `libmpv-2.dll` from
   [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake)
-  release `20261111` (the source for that build is at that tag); macOS and
-  Linux use the mpv installed on the system.
+  release `20261111` (the source for that build is at that tag), together
+  with the Vulkan loader from the LunarG runtime `1.4.363.0` (Apache-2.0,
+  license file next to the DLL); macOS and Linux use the mpv installed on the
+  system.
 - Video: libmpv's software render API renders each frame into a BGRX buffer
   which is handed to OBS as an asynchronous video frame.
 - Audio: libmpv has no audio callback, so mpv's `pcm` output writes raw

@@ -1,6 +1,6 @@
 name: Mirror dependencies
 run-name: Mirror pinned Windows dependencies
-# Copies the libmpv build and yt-dlp pinned in buildspec.json into a release of
+# Copies the libmpv build, yt-dlp and the Vulkan runtime pinned in buildspec.json into a release of
 # this repository (tag = last path segment of mirrorBaseUrl). CMake downloads
 # from that mirror first and from upstream second, because shinchiro's daily
 # libmpv releases are pruned after a few weeks. Run it once after changing the
@@ -32,7 +32,7 @@ jobs:
 
           mkdir -p mirror
           notes="Not the plugin: pinned dependencies bundled into the Windows package, mirrored from upstream (see buildspec.json). Get obs-mpv from the latest versioned release."$'\n\n'
-          for key in libmpv yt-dlp; do
+          for key in libmpv yt-dlp vulkan-runtime; do
             file="$(jq -r ".dependencies[\"${key}\"].file" buildspec.json)"
             url="$(jq -r ".dependencies[\"${key}\"].upstreamUrl" buildspec.json)"
             version="$(jq -r ".dependencies[\"${key}\"].version" buildspec.json)"

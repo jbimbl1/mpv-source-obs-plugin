@@ -102,17 +102,54 @@ set(OBS_MPV_LIBMPV_DLL "${_libmpv_dll}" CACHE FILEPATH "libmpv DLL shipped with 
 _obs_mpv_fetch(yt-dlp _ytdlp_exe)
 set(OBS_MPV_YTDLP_EXE "${_ytdlp_exe}" CACHE FILEPATH "yt-dlp executable shipped with the plugin" FORCE)
 
+# ---------------------------------------------------------------- Vulkan loader
+# libmpv-2.dll imports vulkan-1.dll; machines without a Vulkan-capable graphics
+# driver (VMs, servers, remote desktops) have none, so the LunarG loader ships
+# next to libmpv. Its license travels with it.
+_obs_mpv_fetch(vulkan-runtime _vulkan_archive)
+string(JSON _vulkan_version GET ${_buildspec} dependencies vulkan-runtime version)
+set(_vulkan_dir "${_deps_dir}/vulkan-runtime-${_vulkan_version}")
+set(_vulkan_dll "${_vulkan_dir}/vulkan-1.dll")
+set(_vulkan_license "${_vulkan_dir}/LICENSE-vulkan-runtime.txt")
+
+if(NOT EXISTS "${_vulkan_dll}" OR NOT EXISTS "${_vulkan_license}")
+  file(REMOVE_RECURSE "${_vulkan_dir}")
+  file(MAKE_DIRECTORY "${_vulkan_dir}")
+  message(STATUS "Extracting ${_vulkan_archive}")
+  file(
+    ARCHIVE_EXTRACT
+    INPUT "${_vulkan_archive}"
+    DESTINATION "${_vulkan_dir}/extract"
+    PATTERNS "*/x64/vulkan-1.dll" "*/VulkanRT-License.txt"
+  )
+  file(GLOB_RECURSE _found_dll "${_vulkan_dir}/extract/*/x64/vulkan-1.dll")
+  file(GLOB_RECURSE _found_license "${_vulkan_dir}/extract/*/VulkanRT-License.txt")
+  if(NOT _found_dll OR NOT _found_license)
+    message(FATAL_ERROR "x64/vulkan-1.dll or VulkanRT-License.txt not found inside ${_vulkan_archive}")
+  endif()
+  list(GET _found_dll 0 _found_dll)
+  list(GET _found_license 0 _found_license)
+  file(COPY_FILE "${_found_dll}" "${_vulkan_dll}")
+  file(COPY_FILE "${_found_license}" "${_vulkan_license}")
+  file(REMOVE_RECURSE "${_vulkan_dir}/extract")
+endif()
+set(OBS_MPV_VULKAN_DLL "${_vulkan_dll}" CACHE FILEPATH "Vulkan loader shipped with the plugin" FORCE)
+set(OBS_MPV_VULKAN_LICENSE "${_vulkan_license}" CACHE FILEPATH "License of the shipped Vulkan loader" FORCE)
+
 # ---------------------------------------------------------------- install + rundir
-install(FILES "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}" DESTINATION "${CMAKE_PROJECT_NAME}/bin/64bit")
+install(
+  FILES "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}" "${OBS_MPV_VULKAN_DLL}" "${OBS_MPV_VULKAN_LICENSE}"
+  DESTINATION "${CMAKE_PROJECT_NAME}/bin/64bit"
+)
 
 add_custom_command(
   TARGET ${CMAKE_PROJECT_NAME}
   POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
   COMMAND
-    "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}"
-    "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
-  COMMENT "Copy libmpv and yt-dlp to rundir"
+    "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}" "${OBS_MPV_VULKAN_DLL}"
+    "${OBS_MPV_VULKAN_LICENSE}" "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+  COMMENT "Copy libmpv, yt-dlp and the Vulkan loader to rundir"
   VERBATIM
 )
 

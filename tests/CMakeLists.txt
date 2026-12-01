@@ -38,14 +38,16 @@ if(NOT WIN32)
   target_link_libraries(smoke_player PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
-# On Windows the libmpv DLL (and yt-dlp) fetched by cmake/windows/libmpv.cmake
-# go next to the executables that load them.
+# On Windows the libmpv DLL, the Vulkan loader it imports, and yt-dlp fetched by
+# cmake/windows/libmpv.cmake go next to the executables that load them.
 if(WIN32 AND OBS_MPV_LIBMPV_DLL)
   foreach(_t test_mpv_api smoke_player)
     add_custom_command(
       TARGET ${_t}
       POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "$<TARGET_FILE_DIR:${_t}>"
+      COMMAND
+        "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_VULKAN_DLL}"
+        "$<TARGET_FILE_DIR:${_t}>"
       VERBATIM
     )
   endforeach()
