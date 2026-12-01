@@ -1,13 +1,26 @@
 /*
- * obs-mpv: mpv-backed media source for OBS Studio.
- * Module entry points and explicit loading of libmpv-2.dll.
- */
+obs-mpv: mpv-backed media source for OBS Studio
+Copyright (C) 2026 Jorgel Bimbli
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
 #include <obs-module.h>
-#include <util/platform.h>
 
-#include <windows.h>
-
+#include "mpv-api.h"
 #include "mpv-source.h"
+#include "platform.h"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("obs-mpv", "en-US")
@@ -17,69 +30,30 @@ MODULE_EXPORT const char *obs_module_description(void)
 	return "Media source that plays files, streams and YouTube URLs through libmpv";
 }
 
-static char plugin_dir_utf8[MAX_PATH * 3];
+static char plugin_dir[OS_PATH_MAX];
 
 const char *obs_mpv_plugin_dir(void)
 {
-	return plugin_dir_utf8;
-}
-
-static bool resolve_plugin_dir(wchar_t *dir, size_t dir_len)
-{
-	HMODULE self = NULL;
-	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-					GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-				(LPCWSTR)&resolve_plugin_dir, &self))
-		return false;
-
-	DWORD n = GetModuleFileNameW(self, dir, (DWORD)dir_len);
-	if (n == 0 || n >= dir_len)
-		return false;
-
-	wchar_t *slash = wcsrchr(dir, L'\\');
-	if (!slash)
-		return false;
-	*slash = 0;
-	return true;
-}
-
-bool obs_mpv_load_libmpv(void)
-{
-	wchar_t dir[MAX_PATH];
-	if (!resolve_plugin_dir(dir, MAX_PATH)) {
-		blog(LOG_ERROR, "[obs-mpv] could not determine plugin directory");
-		return false;
-	}
-
-	WideCharToMultiByte(CP_UTF8, 0, dir, -1, plugin_dir_utf8, sizeof(plugin_dir_utf8), NULL, NULL);
-
-	wchar_t dll[MAX_PATH];
-	swprintf(dll, MAX_PATH, L"%ls\\libmpv-2.dll", dir);
-
-	HMODULE h = LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-	if (!h) {
-		/* Fall back to the normal search path (OBS bin dir, PATH). */
-		h = LoadLibraryW(L"libmpv-2.dll");
-	}
-	if (!h) {
-		blog(LOG_ERROR,
-		     "[obs-mpv] libmpv-2.dll not found next to the plugin (%s) or on PATH; "
-		     "the mpv Media source will not be available",
-		     plugin_dir_utf8);
-		return false;
-	}
-
-	blog(LOG_INFO, "[obs-mpv] loaded libmpv from %s", plugin_dir_utf8);
-	return true;
+	return plugin_dir;
 }
 
 bool obs_module_load(void)
 {
-	blog(LOG_INFO, "[obs-mpv] plugin version %s loading (OBS %s)", OBS_MPV_VERSION,
-	     obs_get_version_string());
+	if (!os_plugin_dir(plugin_dir, sizeof(plugin_dir))) {
+		plugin_dir[0] = 0;
+		blog(LOG_WARNING, "[obs-mpv] could not determine the plugin directory");
+	}
 
-	if (!obs_mpv_load_libmpv())
+	char err[4096];
+	if (!mpv_api_load(plugin_dir[0] ? plugin_dir : NULL, err, sizeof(err))) {
+		blog(LOG_ERROR, "[obs-mpv] libmpv not found; the mpv Media source will not be available. %s\n%s",
+		     mpv_api_missing_hint(), err);
 		return false;
+	}
+
+	unsigned long v = mpvapi.client_api_version();
+	blog(LOG_INFO, "[obs-mpv] plugin version %s loading (OBS %s, libmpv client API %lu.%lu)", OBS_MPV_VERSION,
+	     obs_get_version_string(), v >> 16, v & 0xffff);
 
 	obs_mpv_register_source();
 	return true;
@@ -87,5 +61,6 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	mpv_api_unload();
 	blog(LOG_INFO, "[obs-mpv] plugin unloaded");
 }

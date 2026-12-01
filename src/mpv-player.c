@@ -8,8 +8,7 @@
 #include <util/bmem.h>
 #include <util/platform.h>
 
-#include <mpv/client.h>
-#include <mpv/render.h>
+#include "mpv-api.h"
 
 #define FALLBACK_WIDTH 1280
 #define FALLBACK_HEIGHT 720
@@ -124,12 +123,12 @@ static void render_frame(struct mpv_player *p)
 		{0, NULL},
 	};
 
-	int err = mpv_render_context_render(p->rctx, params);
+	int err = mpvapi.render_context_render(p->rctx, params);
 	if (err < 0) {
 		static bool warned;
 		if (!warned) {
 			warned = true;
-			logf_(p, LOG_WARNING, "render failed: %s", mpv_error_string(err));
+			logf_(p, LOG_WARNING, "render failed: %s", mpvapi.error_string(err));
 		}
 		return;
 	}
@@ -148,7 +147,7 @@ static void render_thread_fn(void *arg)
 		if (p->stop)
 			break;
 
-		uint64_t flags = mpv_render_context_update(p->rctx);
+		uint64_t flags = mpvapi.render_context_update(p->rctx);
 		if (flags & MPV_RENDER_UPDATE_FRAME)
 			render_frame(p);
 	}
@@ -240,7 +239,7 @@ static void event_thread_fn(void *arg)
 	struct mpv_player *p = arg;
 
 	while (!p->stop) {
-		mpv_event *ev = mpv_wait_event(p->mpv, 0.5);
+		mpv_event *ev = mpvapi.wait_event(p->mpv, 0.5);
 		switch (ev->event_id) {
 		case MPV_EVENT_NONE:
 			break;
@@ -271,7 +270,7 @@ static void event_thread_fn(void *arg)
 		case MPV_EVENT_END_FILE: {
 			mpv_event_end_file *ef = ev->data;
 			if (ef->reason == MPV_END_FILE_REASON_ERROR)
-				logf_(p, LOG_WARNING, "playback of entry failed: %s", mpv_error_string(ef->error));
+				logf_(p, LOG_WARNING, "playback of entry failed: %s", mpvapi.error_string(ef->error));
 			break;
 		}
 		case MPV_EVENT_IDLE: {
@@ -299,9 +298,9 @@ static void event_thread_fn(void *arg)
 
 static bool set_opt(struct mpv_player *p, const char *key, const char *value)
 {
-	int err = mpv_set_option_string(p->mpv, key, value);
+	int err = mpvapi.set_option_string(p->mpv, key, value);
 	if (err < 0) {
-		logf_(p, LOG_WARNING, "option '%s=%s' rejected: %s", key, value, mpv_error_string(err));
+		logf_(p, LOG_WARNING, "option '%s=%s' rejected: %s", key, value, mpvapi.error_string(err));
 		return false;
 	}
 	return true;
@@ -309,9 +308,9 @@ static bool set_opt(struct mpv_player *p, const char *key, const char *value)
 
 static void command(struct mpv_player *p, const char **args)
 {
-	int err = mpv_command(p->mpv, args);
+	int err = mpvapi.command(p->mpv, args);
 	if (err < 0)
-		logf_(p, LOG_WARNING, "command '%s' failed: %s", args[0], mpv_error_string(err));
+		logf_(p, LOG_WARNING, "command '%s' failed: %s", args[0], mpvapi.error_string(err));
 }
 
 static void load_playlist(struct mpv_player *p)
@@ -352,7 +351,7 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 		goto fail;
 	}
 
-	p->mpv = mpv_create();
+	p->mpv = mpvapi.create();
 	if (!p->mpv) {
 		logf_(p, LOG_ERROR, "mpv_create failed");
 		goto fail;
@@ -399,20 +398,20 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 			set_opt(p, cfg->options->items[i].key, cfg->options->items[i].value);
 	}
 
-	int err = mpv_initialize(p->mpv);
+	int err = mpvapi.initialize(p->mpv);
 	if (err < 0) {
-		logf_(p, LOG_ERROR, "mpv_initialize failed: %s", mpv_error_string(err));
+		logf_(p, LOG_ERROR, "mpv_initialize failed: %s", mpvapi.error_string(err));
 		goto fail;
 	}
 
-	mpv_request_log_messages(p->mpv, "warn");
-	mpv_observe_property(p->mpv, PROP_DWIDTH, "dwidth", MPV_FORMAT_INT64);
-	mpv_observe_property(p->mpv, PROP_DHEIGHT, "dheight", MPV_FORMAT_INT64);
-	mpv_observe_property(p->mpv, PROP_PAUSE, "pause", MPV_FORMAT_FLAG);
-	mpv_observe_property(p->mpv, PROP_IDLE_ACTIVE, "idle-active", MPV_FORMAT_FLAG);
-	mpv_observe_property(p->mpv, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
-	mpv_observe_property(p->mpv, PROP_TIME_POS, "time-pos", MPV_FORMAT_DOUBLE);
-	mpv_observe_property(p->mpv, PROP_PAUSED_FOR_CACHE, "paused-for-cache", MPV_FORMAT_FLAG);
+	mpvapi.request_log_messages(p->mpv, "warn");
+	mpvapi.observe_property(p->mpv, PROP_DWIDTH, "dwidth", MPV_FORMAT_INT64);
+	mpvapi.observe_property(p->mpv, PROP_DHEIGHT, "dheight", MPV_FORMAT_INT64);
+	mpvapi.observe_property(p->mpv, PROP_PAUSE, "pause", MPV_FORMAT_FLAG);
+	mpvapi.observe_property(p->mpv, PROP_IDLE_ACTIVE, "idle-active", MPV_FORMAT_FLAG);
+	mpvapi.observe_property(p->mpv, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
+	mpvapi.observe_property(p->mpv, PROP_TIME_POS, "time-pos", MPV_FORMAT_DOUBLE);
+	mpvapi.observe_property(p->mpv, PROP_PAUSED_FOR_CACHE, "paused-for-cache", MPV_FORMAT_FLAG);
 
 	int advanced = 1;
 	mpv_render_param rparams[] = {
@@ -420,12 +419,12 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 		{MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced},
 		{0, NULL},
 	};
-	err = mpv_render_context_create(&p->rctx, p->mpv, rparams);
+	err = mpvapi.render_context_create(&p->rctx, p->mpv, rparams);
 	if (err < 0) {
-		logf_(p, LOG_ERROR, "mpv_render_context_create (software) failed: %s", mpv_error_string(err));
+		logf_(p, LOG_ERROR, "mpv_render_context_create (software) failed: %s", mpvapi.error_string(err));
 		goto fail;
 	}
-	mpv_render_context_set_update_callback(p->rctx, on_render_update, p);
+	mpvapi.render_context_set_update_callback(p->rctx, on_render_update, p);
 
 	p->render_thread = os_thread_create(render_thread_fn, p);
 	if (!p->render_thread) {
@@ -455,26 +454,26 @@ void mpv_player_destroy(struct mpv_player *p)
 	if (p->mpv && p->event_thread) {
 		/* Stop playback first so the VO goes away while the render thread still serves it. */
 		const char *cmd[] = {"stop", NULL};
-		mpv_command(p->mpv, cmd);
+		mpvapi.command(p->mpv, cmd);
 	}
 
 	p->stop = true;
 
 	if (p->rctx)
-		mpv_render_context_set_update_callback(p->rctx, NULL, NULL);
+		mpvapi.render_context_set_update_callback(p->rctx, NULL, NULL);
 	if (p->render_thread) {
 		os_event_set(p->render_event);
 		os_thread_join(p->render_thread);
 	}
 	if (p->rctx)
-		mpv_render_context_free(p->rctx);
+		mpvapi.render_context_free(p->rctx);
 
 	if (p->event_thread) {
-		mpv_wakeup(p->mpv);
+		mpvapi.wakeup(p->mpv);
 		os_thread_join(p->event_thread);
 	}
 	if (p->mpv)
-		mpv_terminate_destroy(p->mpv);
+		mpvapi.terminate_destroy(p->mpv);
 
 	os_event_destroy(p->render_event);
 	os_mutex_destroy(p->lock);
@@ -493,7 +492,7 @@ void mpv_player_set_pause(struct mpv_player *p, bool pause)
 	if (!p)
 		return;
 	int flag = pause ? 1 : 0;
-	mpv_set_property(p->mpv, "pause", MPV_FORMAT_FLAG, &flag);
+	mpvapi.set_property(p->mpv, "pause", MPV_FORMAT_FLAG, &flag);
 }
 
 void mpv_player_toggle_pause(struct mpv_player *p)
@@ -564,7 +563,7 @@ void mpv_player_seek_ms(struct mpv_player *p, int64_t ms)
 	if (!p)
 		return;
 	double sec = (double)ms / 1000.0;
-	mpv_set_property(p->mpv, "time-pos", MPV_FORMAT_DOUBLE, &sec);
+	mpvapi.set_property(p->mpv, "time-pos", MPV_FORMAT_DOUBLE, &sec);
 }
 
 enum obs_media_state mpv_player_state(struct mpv_player *p)

@@ -14,7 +14,6 @@ foreach(_req
     "${OBS_MPV_DEPS}/obs-studio/libobs/obs.h"
     "${OBS_MPV_DEPS}/include/obsconfig.h"
     "${OBS_MPV_DEPS}/lib/obs.lib"
-    "${OBS_MPV_DEPS}/lib/mpv.lib"
     "${OBS_MPV_DEPS}/libmpv/include/mpv/render.h")
   if(NOT EXISTS "${_req}")
     message(FATAL_ERROR "Missing ${_req}. Run scripts/setup-deps.ps1 first.")
@@ -26,7 +25,7 @@ add_library(obs-mpv-common INTERFACE)
 target_include_directories(obs-mpv-common INTERFACE
   "${OBS_MPV_DEPS}/obs-studio/libobs"
   "${OBS_MPV_DEPS}/include"
-  "${OBS_MPV_DEPS}/libmpv/include"
+  "${CMAKE_SOURCE_DIR}/include"
   "${CMAKE_SOURCE_DIR}/src")
 target_compile_definitions(obs-mpv-common INTERFACE
   UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX
@@ -44,20 +43,16 @@ add_library(obs-mpv MODULE
   src/mpv-audio.c
   src/mpv-player.c
   src/mpv-source.c
+  src/mpv-api.c
   src/platform-win32.c
   src/platform-posix.c
-  src/obs-mpv.def)
+  $<$<NOT:$<BOOL:${MSVC}>>:src/obs-mpv.def>)
 target_compile_definitions(obs-mpv PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
-target_link_libraries(obs-mpv PRIVATE obs-mpv-common "${OBS_MPV_DEPS}/lib/mpv.lib")
-# libmpv-2.dll is delay-loaded so plugin-main.c can load it explicitly from the
-# plugin directory and log a clear error if it is missing.
-if(MSVC)
-  target_link_libraries(obs-mpv PRIVATE delayimp)
-  target_link_options(obs-mpv PRIVATE "/DELAYLOAD:libmpv-2.dll")
-else()
-  target_link_libraries(obs-mpv PRIVATE delayimp)
-  # Only the obs_module_* entry points (marked dllexport) are exported.
-  target_link_options(obs-mpv PRIVATE "-Wl,--delayload=libmpv-2.dll" "-Wl,--exclude-all-symbols" -static)
+# libmpv is loaded at runtime (src/mpv-api.c); no import library is linked.
+target_link_libraries(obs-mpv PRIVATE obs-mpv-common)
+if(NOT MSVC)
+  # libobs marks MODULE_EXPORT as dllexport only for MSVC; with mingw the .def file lists the entry points.
+  target_link_options(obs-mpv PRIVATE "-Wl,--exclude-all-symbols" -static)
 endif()
 set_target_properties(obs-mpv PROPERTIES PREFIX "" OUTPUT_NAME "obs-mpv")
 

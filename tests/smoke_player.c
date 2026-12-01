@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mpv-api.h"
 #include "mpv-audio.h"
 #include "mpv-player.h"
 #include "options.h"
@@ -89,6 +90,12 @@ int main(int argc, char **argv)
 	if (!os_plugin_dir(exe, sizeof(exe)))
 		exe[0] = 0;
 
+	char err[4096];
+	if (!mpv_api_load(exe[0] ? exe : NULL, err, sizeof(err))) {
+		fprintf(stderr, "libmpv not found. %s\n%s\n", mpv_api_missing_hint(), err);
+		return 1;
+	}
+
 	struct mpv_opt_list opts;
 	options_list_init(&opts);
 	options_list_add(&opts, "hwdec", "no");
@@ -155,6 +162,7 @@ int main(int argc, char **argv)
 	uint64_t t1 = os_monotonic_ns();
 	mpv_audio_destroy(g_audio);
 	options_list_free(&opts);
+	mpv_api_unload();
 
 	double destroy_s = (double)(t1 - now) / 1e9;
 	printf("\nsummary: frames=%ld audio_frames=%ld (%.2fs) started=%ld ended=%ld paused_frame_delta=%ld destroy=%.2fs\n",
