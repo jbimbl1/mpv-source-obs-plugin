@@ -1,3 +1,8 @@
+add_executable(test_platform test_platform.c ../src/platform-win32.c ../src/platform-posix.c)
+target_link_libraries(test_platform PRIVATE obs-mpv-common)
+add_test(NAME platform COMMAND test_platform)
+set_tests_properties(platform PROPERTIES TIMEOUT 30)
+
 add_executable(test_options test_options.c ../src/options.c)
 target_link_libraries(test_options PRIVATE obs-mpv-common)
 add_test(NAME options COMMAND test_options)

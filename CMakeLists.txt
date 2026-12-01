@@ -44,6 +44,8 @@ add_library(obs-mpv MODULE
   src/mpv-audio.c
   src/mpv-player.c
   src/mpv-source.c
+  src/platform-win32.c
+  src/platform-posix.c
   src/obs-mpv.def)
 target_compile_definitions(obs-mpv PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
 target_link_libraries(obs-mpv PRIVATE obs-mpv-common "${OBS_MPV_DEPS}/lib/mpv.lib")
