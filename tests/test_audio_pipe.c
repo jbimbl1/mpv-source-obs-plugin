@@ -300,6 +300,25 @@ static void fifo_removed_after_destroy(void)
 #endif
 }
 
+/* Regression guard for a stop/open race that once hung destroy(): many quick create/destroy cycles. */
+static void create_destroy_loop_never_hangs(void)
+{
+	for (int i = 0; i < 200; i++) {
+		struct mpv_audio *a = mpv_audio_create(on_audio, NULL);
+		CHECK(a != NULL);
+		if (!a)
+			return;
+		if (i % 3 == 1)
+			plat_sleep_ms(1);
+		uint64_t t0 = plat_monotonic_ns();
+		mpv_audio_destroy(a);
+		if (ms_since(t0) >= 2000) {
+			CHECK(!"destroy took longer than 2 s");
+			return;
+		}
+	}
+}
+
 int main(void)
 {
 	delivers_frames_and_carries_remainder();
@@ -309,6 +328,7 @@ int main(void)
 	pipe_paths_are_unique();
 	create_replaces_stale_fifo();
 	fifo_removed_after_destroy();
+	create_destroy_loop_never_hangs();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

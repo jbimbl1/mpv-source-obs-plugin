@@ -16,17 +16,22 @@
 #include <unistd.h>
 
 /*
- * How often the read loop probes the FIFO when poll() reports nothing. macOS
- * does not report POLLHUP when the last writer of a FIFO closes, so the writer
- * going away is detected by a non-blocking read() returning 0 instead.
+ * The reader never blocks anywhere except in poll() together with the
+ * self-pipe, so stop() is always prompt. The FIFO is opened non-blocking (that
+ * never waits for a writer), and "no writer yet" is told apart from "the
+ * writer went away" by whether data has flowed on this connection: read()
+ * returns 0 in both cases. poll() wakes at most every PROBE_INTERVAL_MS while
+ * idle, which also covers macOS, where poll() does not report the last writer
+ * of a FIFO closing.
  */
 #define PROBE_INTERVAL_MS 50
 
 struct audio_pipe {
 	char path[PLAT_PATH_MAX];
-	int fd;           /* read end of the current connection, -1 when not connected */
+	int fd;           /* read end, -1 when not connected */
 	int stop_pipe[2]; /* self-pipe: a byte here wakes poll() and marks stop */
 	volatile long stopped;
+	bool got_data; /* data has arrived on the current connection */
 };
 
 static volatile long g_pipe_counter;
@@ -35,6 +40,15 @@ bool audio_pipe_make_fifo(const char *path)
 {
 	unlink(path); /* a leftover from a crashed process, or anything else in the way */
 	return mkfifo(path, 0600) == 0;
+}
+
+static int open_read_end(const char *path)
+{
+	int fd;
+	do {
+		fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	} while (fd < 0 && errno == EINTR);
+	return fd;
 }
 
 struct audio_pipe *audio_pipe_create(char *path, size_t path_size)
@@ -75,24 +89,13 @@ bool audio_pipe_connect(struct audio_pipe *p)
 	if (audio_pipe_stopped(p))
 		return false;
 
-	/* Blocks until a writer opens the FIFO. stop() opens the write end once to release us. */
-	int fd;
-	do {
-		fd = open(p->path, O_RDONLY);
-	} while (fd < 0 && errno == EINTR && !audio_pipe_stopped(p));
+	int fd = open_read_end(p->path);
 	if (fd < 0) {
 		plat_sleep_ms(100); /* hard error (FIFO removed?): do not spin */
 		return false;
 	}
-	if (audio_pipe_stopped(p)) {
-		close(fd);
-		return false;
-	}
-	/* Non-blocking so the probe read in audio_pipe_read() never hangs. */
-	int flags = fcntl(fd, F_GETFL, 0);
-	if (flags >= 0)
-		fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 	p->fd = fd;
+	p->got_data = false;
 	return true;
 }
 
@@ -116,17 +119,35 @@ bool audio_pipe_read(struct audio_pipe *p, void *buf, size_t len, size_t *got)
 		if (fds[1].revents || audio_pipe_stopped(p))
 			return false;
 
-		/* Data, hangup, or the periodic probe: a non-blocking read tells them apart. */
 		ssize_t n = read(p->fd, buf, len);
 		if (n > 0) {
+			p->got_data = true;
 			*got = (size_t)n;
 			return true;
 		}
-		if (n == 0)
-			return false; /* all writers closed */
-		if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
-			continue; /* writer still connected, nothing to read yet */
-		return false;
+		if (n < 0) {
+			if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+				continue; /* writer connected, nothing to read yet */
+			return false;
+		}
+
+		/* n == 0: no writer on the FIFO. */
+		if (p->got_data)
+			return false; /* the writer finished: end of this connection */
+
+		/*
+		 * Nothing has arrived yet. If poll() woke us for this (a writer that
+		 * opened and closed without data, or a platform that reports an
+		 * empty FIFO as readable), reopen to clear the hangup state and pause
+		 * so this cannot spin.
+		 */
+		if (r > 0) {
+			close(p->fd);
+			p->fd = open_read_end(p->path);
+			if (p->fd < 0)
+				return false;
+			plat_sleep_ms(PROBE_INTERVAL_MS);
+		}
 	}
 }
 
@@ -136,27 +157,20 @@ void audio_pipe_disconnect(struct audio_pipe *p)
 		close(p->fd);
 		p->fd = -1;
 	}
+	p->got_data = false;
 }
 
 void audio_pipe_stop(struct audio_pipe *p)
 {
 	plat_atomic_add(&p->stopped, 1);
 
-	/* Wake a poll() in read(). */
+	/* Wake a poll() in read(). Nothing else in the reader blocks. */
 	if (p->stop_pipe[1] >= 0) {
 		char b = 1;
 		ssize_t w;
 		do {
 			w = write(p->stop_pipe[1], &b, 1);
 		} while (w < 0 && errno == EINTR);
-	}
-
-	/* Release a blocking open(O_RDONLY) in connect(): become the writer for an instant. */
-	if (p->path[0]) {
-		int fd = open(p->path, O_WRONLY | O_NONBLOCK);
-		if (fd >= 0)
-			close(fd);
-		/* ENXIO: no reader is blocked in open(); nothing to release. */
 	}
 }
 
