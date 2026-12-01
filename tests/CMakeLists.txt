@@ -1,30 +1,60 @@
-add_executable(test_platform test_platform.c ../src/platform-win32.c ../src/platform-posix.c)
-target_link_libraries(test_platform PRIVATE obs-mpv-common)
-add_test(NAME platform COMMAND test_platform)
-set_tests_properties(platform PROPERTIES TIMEOUT 30)
+set(_platform_sources ../src/platform-win32.c ../src/platform-posix.c)
+set(_pipe_sources ../src/audio-pipe-win32.c ../src/audio-pipe-posix.c)
 
-add_executable(test_mpv_api test_mpv_api.c ../src/mpv-api.c ../src/platform-win32.c ../src/platform-posix.c)
-target_link_libraries(test_mpv_api PRIVATE obs-mpv-common)
-add_test(NAME mpv_api COMMAND test_mpv_api)
-add_custom_command(TARGET test_mpv_api POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OBS_MPV_DEPS}/libmpv/libmpv-2.dll" "$<TARGET_FILE_DIR:test_mpv_api>")
+# Unit tests link neither libobs nor libmpv.
+function(obs_mpv_add_test name)
+  add_executable(${name} ${ARGN})
+  target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/include")
+  if(NOT WIN32)
+    target_link_libraries(${name} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  endif()
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+endfunction()
 
-add_executable(test_options test_options.c ../src/options.c ../src/platform-win32.c ../src/platform-posix.c)
-target_link_libraries(test_options PRIVATE obs-mpv-common)
-add_test(NAME options COMMAND test_options)
+obs_mpv_add_test(test_platform test_platform.c ${_platform_sources})
+obs_mpv_add_test(test_options test_options.c ../src/options.c ${_platform_sources})
+obs_mpv_add_test(test_mpv_api test_mpv_api.c ../src/mpv-api.c ${_platform_sources})
+obs_mpv_add_test(test_audio_pipe test_audio_pipe.c ../src/mpv-audio.c ${_pipe_sources} ${_platform_sources})
 
-add_executable(test_audio_pipe test_audio_pipe.c ../src/mpv-audio.c ../src/audio-pipe-win32.c ../src/audio-pipe-posix.c ../src/platform-win32.c ../src/platform-posix.c)
-target_link_libraries(test_audio_pipe PRIVATE obs-mpv-common)
-add_test(NAME audio_pipe COMMAND test_audio_pipe)
-set_tests_properties(audio_pipe PROPERTIES TIMEOUT 30)
+# One target CI can build before running ctest.
+add_custom_target(obs-mpv-tests DEPENDS test_platform test_options test_mpv_api test_audio_pipe)
 
 # Manual smoke test of the real libmpv pipeline (not part of ctest: needs
-# network, yt-dlp and obs.dll on PATH). See tests/smoke_player.c.
-add_executable(smoke_player smoke_player.c ../src/mpv-player.c ../src/mpv-audio.c ../src/audio-pipe-win32.c ../src/audio-pipe-posix.c ../src/options.c ../src/mpv-api.c ../src/platform-win32.c ../src/platform-posix.c)
-target_link_libraries(smoke_player PRIVATE obs-mpv-common)
-add_custom_command(TARGET smoke_player POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OBS_MPV_DEPS}/libmpv/libmpv-2.dll" "$<TARGET_FILE_DIR:smoke_player>")
-if(EXISTS "${OBS_MPV_DEPS}/yt-dlp/yt-dlp.exe")
-  add_custom_command(TARGET smoke_player POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OBS_MPV_DEPS}/yt-dlp/yt-dlp.exe" "$<TARGET_FILE_DIR:smoke_player>")
+# network, yt-dlp and libobs at runtime). See tests/smoke_player.c.
+add_executable(
+  smoke_player
+  smoke_player.c
+  ../src/mpv-player.c
+  ../src/mpv-audio.c
+  ${_pipe_sources}
+  ../src/options.c
+  ../src/mpv-api.c
+  ${_platform_sources}
+)
+target_include_directories(smoke_player PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(smoke_player PRIVATE OBS::libobs)
+if(NOT WIN32)
+  target_link_libraries(smoke_player PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+
+# On Windows the libmpv DLL (and yt-dlp) fetched by cmake/windows/libmpv.cmake
+# go next to the executables that load them.
+if(WIN32 AND OBS_MPV_LIBMPV_DLL)
+  foreach(_t test_mpv_api smoke_player)
+    add_custom_command(
+      TARGET ${_t}
+      POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "$<TARGET_FILE_DIR:${_t}>"
+      VERBATIM
+    )
+  endforeach()
+  if(OBS_MPV_YTDLP_EXE)
+    add_custom_command(
+      TARGET smoke_player
+      POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_YTDLP_EXE}" "$<TARGET_FILE_DIR:smoke_player>"
+      VERBATIM
+    )
+  endif()
 endif()

@@ -1,64 +1,63 @@
-cmake_minimum_required(VERSION 3.21)
-project(obs-mpv VERSION 0.1.0 LANGUAGES C)
+cmake_minimum_required(VERSION 3.28...3.30)
 
-set(CMAKE_C_STANDARD 17)
-set(CMAKE_C_STANDARD_REQUIRED ON)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCOPE)
 
-set(OBS_MPV_DEPS "${CMAKE_SOURCE_DIR}/deps" CACHE PATH "Directory prepared by scripts/setup-deps.ps1")
+project(${_name} VERSION ${_version} LANGUAGES C)
 
-if(NOT WIN32)
-  message(FATAL_ERROR "obs-mpv currently builds on Windows only (see README).")
-endif()
+set(
+  OBS_MPV_LOCAL_DEPS
+  ""
+  CACHE PATH
+  "deps/ layout prepared by scripts/setup-deps.ps1; bypasses the obs-deps bootstrap (Windows without Visual Studio)"
+)
 
-foreach(_req
-    "${OBS_MPV_DEPS}/obs-studio/libobs/obs.h"
-    "${OBS_MPV_DEPS}/include/obsconfig.h"
-    "${OBS_MPV_DEPS}/lib/obs.lib"
-    "${OBS_MPV_DEPS}/libmpv/include/mpv/render.h")
-  if(NOT EXISTS "${_req}")
-    message(FATAL_ERROR "Missing ${_req}. Run scripts/setup-deps.ps1 first.")
-  endif()
-endforeach()
-
-# Common settings shared by the plugin and the test executables.
-add_library(obs-mpv-common INTERFACE)
-target_include_directories(obs-mpv-common INTERFACE
-  "${OBS_MPV_DEPS}/obs-studio/libobs"
-  "${OBS_MPV_DEPS}/include"
-  "${CMAKE_SOURCE_DIR}/include"
-  "${CMAKE_SOURCE_DIR}/src")
-target_compile_definitions(obs-mpv-common INTERFACE
-  UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX
-  _WIN32_WINNT=0x0A00)
-if(MSVC)
-  target_compile_options(obs-mpv-common INTERFACE /W4 /wd4100 /wd4201 /utf-8)
+include(compilerconfig)
+if(OBS_MPV_LOCAL_DEPS)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/local-deps.cmake")
 else()
-  target_compile_options(obs-mpv-common INTERFACE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+  include(defaults)
 endif()
-target_link_libraries(obs-mpv-common INTERFACE "${OBS_MPV_DEPS}/lib/obs.lib")
+include(helpers)
 
-add_library(obs-mpv MODULE
-  src/plugin-main.c
-  src/options.c
-  src/mpv-audio.c
-  src/audio-pipe-win32.c
-  src/audio-pipe-posix.c
-  src/mpv-player.c
-  src/mpv-source.c
-  src/mpv-api.c
-  src/platform-win32.c
-  src/platform-posix.c
-  $<$<NOT:$<BOOL:${MSVC}>>:src/obs-mpv.def>)
-target_compile_definitions(obs-mpv PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
-# libmpv is loaded at runtime (src/mpv-api.c); no import library is linked.
-target_link_libraries(obs-mpv PRIVATE obs-mpv-common)
-if(NOT MSVC)
-  # libobs marks MODULE_EXPORT as dllexport only for MSVC; with mingw the .def file lists the entry points.
-  target_link_options(obs-mpv PRIVATE "-Wl,--exclude-all-symbols" -static)
+add_library(${CMAKE_PROJECT_NAME} MODULE)
+
+if(NOT TARGET OBS::libobs)
+  find_package(libobs REQUIRED)
 endif()
-set_target_properties(obs-mpv PROPERTIES PREFIX "" OUTPUT_NAME "obs-mpv")
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE
+    src/plugin-main.c
+    src/options.c
+    src/mpv-api.c
+    src/mpv-audio.c
+    src/mpv-player.c
+    src/mpv-source.c
+    src/platform-win32.c
+    src/platform-posix.c
+    src/audio-pipe-win32.c
+    src/audio-pipe-posix.c
+)
+if(WIN32 AND NOT MSVC)
+  # libobs marks MODULE_EXPORT as dllexport only for MSVC; with mingw the .def file lists the entry points.
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs-mpv.def)
+endif()
+target_include_directories(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE OBS_MPV_VERSION="${PROJECT_VERSION}")
 
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
+
+# PREFIX "": mingw and macOS would otherwise name the module lib${_name}.
+set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name} PREFIX "")
