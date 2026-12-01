@@ -245,6 +245,18 @@ bool plat_file_exists(const char *path)
 	return attrs != INVALID_FILE_ATTRIBUTES;
 }
 
+bool plat_file_is_executable(const char *path)
+{
+	if (!path || !path[0])
+		return false;
+	wchar_t *w = utf8_to_wide(path);
+	if (!w)
+		return false;
+	DWORD attrs = GetFileAttributesW(w);
+	free(w);
+	return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 const char *plat_getenv(const char *name)
 {
 	const char *v = getenv(name);

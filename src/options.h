@@ -41,9 +41,9 @@ void options_set_file_exists(options_file_exists_fn fn);
 
 /*
  * Directories searched for yt-dlp before PATH, because OBS started from a
- * desktop launcher often has a minimal PATH: macOS /opt/homebrew/bin and
- * /usr/local/bin; Linux $HOME/.local/bin (when HOME is set) and /usr/local/bin;
- * Windows none. Writes up to `max` pointers (valid until the next call) and
+ * desktop launcher often has a minimal PATH: macOS /opt/homebrew/bin,
+ * /usr/local/bin and $HOME/.local/bin; Linux $HOME/.local/bin and /usr/local/bin
+ * (HOME entries only when HOME is set); Windows none. Writes up to `max` pointers (valid until the next call) and
  * returns how many.
  */
 size_t options_ytdlp_extra_dirs(const char **out, size_t max);

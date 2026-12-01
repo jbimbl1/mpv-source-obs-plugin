@@ -59,6 +59,8 @@ void plat_dlclose(void *lib);
 const char *plat_dlerror(char *buf, size_t buf_size);
 
 bool plat_file_exists(const char *path);
+/* A regular file that can be run: not a directory; on POSIX also executable. */
+bool plat_file_is_executable(const char *path);
 /* NULL when the variable is unset or empty. */
 const char *plat_getenv(const char *name);
 

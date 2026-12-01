@@ -31,7 +31,7 @@ jobs:
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
           mkdir -p mirror
-          notes="Pinned dependencies bundled into the Windows package, mirrored from upstream (see buildspec.json)."$'\n\n'
+          notes="Not the plugin: pinned dependencies bundled into the Windows package, mirrored from upstream (see buildspec.json). Get obs-mpv from the latest versioned release."$'\n\n'
           for key in libmpv yt-dlp; do
             file="$(jq -r ".dependencies[\"${key}\"].file" buildspec.json)"
             url="$(jq -r ".dependencies[\"${key}\"].upstreamUrl" buildspec.json)"
@@ -55,10 +55,13 @@ jobs:
           : Create or update the deps release
           set -euo pipefail
           if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
-            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" \
-              --title "Dependencies ${TAG}" --notes-file mirror/NOTES.md --target "${GITHUB_SHA}"
+            # --latest=false: this must never become the release /releases/latest (the README link) points at.
+            # This also creates a deps-<date> git tag; push.yaml ignores it (token-created refs do not trigger
+            # workflows, and create-release only accepts version-shaped tags).
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --latest=false \
+              --title "Dependencies ${TAG} (not the plugin)" --notes-file mirror/NOTES.md --target "${GITHUB_SHA}"
           else
-            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file mirror/NOTES.md
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --latest=false --notes-file mirror/NOTES.md
           fi
           files=()
           for f in mirror/*; do

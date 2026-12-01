@@ -201,11 +201,13 @@ static void extra_dirs_match_platform(void)
 #ifdef _WIN32
 	CHECK(options_ytdlp_extra_dirs(dirs, 4) == 0);
 #elif defined(__APPLE__)
+	set_env("HOME", "/Users/t");
 	size_t n = options_ytdlp_extra_dirs(dirs, 4);
-	CHECK(n == 2);
-	if (n == 2) {
+	CHECK(n == 3);
+	if (n == 3) {
 		CHECK_STR(dirs[0], "/opt/homebrew/bin");
 		CHECK_STR(dirs[1], "/usr/local/bin");
+		CHECK_STR(dirs[2], "/Users/t/.local/bin");
 	}
 #else
 	set_env("HOME", "/home/t");
@@ -245,6 +247,21 @@ static void find_ytdlp_checks_platform_dirs_before_path(void)
 	options_set_file_exists(NULL);
 }
 
+/* The default existence probe must reject directories (fopen() accepts them on POSIX). */
+static void default_probe_rejects_directories(void)
+{
+	char out[512];
+	options_set_file_exists(NULL);
+	set_env("PATH", "");
+#ifdef _WIN32
+	const char *dir = getenv("SystemRoot") ? getenv("SystemRoot") : "C:\\Windows";
+#else
+	const char *dir = "/tmp";
+#endif
+	CHECK(!options_find_ytdlp(dir, NULL, out, sizeof(out)));
+	CHECK(out[0] == 0);
+}
+
 int main(void)
 {
 	parse_basic();
@@ -258,6 +275,7 @@ int main(void)
 	find_ytdlp_order();
 	extra_dirs_match_platform();
 	find_ytdlp_checks_platform_dirs_before_path();
+	default_probe_rejects_directories();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

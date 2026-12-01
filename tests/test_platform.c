@@ -187,6 +187,26 @@ static void file_exists_checks(void)
 	}
 }
 
+static void executable_check(void)
+{
+	char dir[PLAT_PATH_MAX];
+	CHECK(plat_plugin_dir(dir, sizeof(dir)));
+	const char *base = g_argv0;
+	for (const char *q = g_argv0; *q; q++) {
+		if (*q == '\\' || *q == '/')
+			base = q + 1;
+	}
+	char exe[PLAT_PATH_MAX * 2];
+	snprintf(exe, sizeof(exe), "%s%c%s", dir, PLAT_PATH_SEP, base);
+#ifdef _WIN32
+	if (!strstr(base, ".exe"))
+		strncat(exe, ".exe", sizeof(exe) - strlen(exe) - 1);
+#endif
+	CHECK(plat_file_is_executable(exe));
+	CHECK(!plat_file_is_executable(dir)); /* a directory is not an executable file */
+	CHECK(!plat_file_is_executable("definitely/not/here"));
+}
+
 static void getenv_empty_is_null(void)
 {
 	set_env("OBS_MPV_T", "");
@@ -214,6 +234,7 @@ int main(int argc, char **argv)
 	plugin_dir_contains_running_binary();
 	dlopen_missing_library_fails();
 	file_exists_checks();
+	executable_check();
 	getenv_empty_is_null();
 
 	if (failures) {

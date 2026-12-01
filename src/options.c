@@ -130,13 +130,10 @@ const char *options_ytdl_format(const char *quality)
 	return "bestvideo[height<=?1080]+bestaudio/best[height<=?1080]";
 }
 
+/* Must be a runnable file: fopen() would accept a directory on POSIX and an ANSI-only path on Windows. */
 static bool default_file_exists(const char *path)
 {
-	FILE *f = fopen(path, "rb");
-	if (!f)
-		return false;
-	fclose(f);
-	return true;
+	return plat_file_is_executable(path);
 }
 
 static options_file_exists_fn file_exists = default_file_exists;
@@ -164,10 +161,16 @@ size_t options_ytdlp_extra_dirs(const char **out, size_t max)
 	(void)out;
 	(void)max;
 #elif defined(__APPLE__)
+	static char local_bin[PLAT_PATH_MAX];
+	const char *home = plat_getenv("HOME");
 	if (n < max)
 		out[n++] = "/opt/homebrew/bin";
 	if (n < max)
 		out[n++] = "/usr/local/bin";
+	if (home && n < max) {
+		snprintf(local_bin, sizeof(local_bin), "%s/.local/bin", home);
+		out[n++] = local_bin; /* pipx */
+	}
 #else
 	static char local_bin[PLAT_PATH_MAX];
 	const char *home = plat_getenv("HOME");

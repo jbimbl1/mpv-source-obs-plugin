@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -248,6 +249,14 @@ const char *plat_dlerror(char *buf, size_t buf_size)
 bool plat_file_exists(const char *path)
 {
 	return path && path[0] && access(path, F_OK) == 0;
+}
+
+bool plat_file_is_executable(const char *path)
+{
+	struct stat st;
+	if (!path || !path[0] || stat(path, &st) != 0)
+		return false;
+	return S_ISREG(st.st_mode) && access(path, X_OK) == 0;
 }
 
 const char *plat_getenv(const char *name)

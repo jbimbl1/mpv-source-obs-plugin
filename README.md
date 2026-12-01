@@ -36,7 +36,8 @@ Download the package for your system from the
    (the zip already contains the `obs-mpv` folder).
 4. Start OBS and add an **mpv Media** source.
 
-The zip contains libmpv and yt-dlp, nothing else is needed.
+The zip contains libmpv and yt-dlp. The only other requirement is the Vulkan
+runtime (`vulkan-1.dll`), which current graphics drivers install; see Requirements.
 
 ### macOS
 
@@ -45,10 +46,14 @@ The zip contains libmpv and yt-dlp, nothing else is needed.
    brew install mpv yt-dlp
    ```
 2. Download `obs-mpv-<version>-macos-universal.pkg`.
-3. The package is not signed with an Apple developer certificate, so
-   double-clicking it is blocked. Right-click the `.pkg`, choose **Open**, then
-   **Open** again in the dialog. It installs `obs-mpv.plugin` into
-   `~/Library/Application Support/obs-studio/plugins`.
+3. The package is not signed with an Apple developer certificate, so macOS
+   blocks it at first. On macOS 15 (Sequoia) and later: double-click the `.pkg`,
+   dismiss the warning, open **System Settings > Privacy & Security**, scroll
+   down and click **Open Anyway**, then confirm. On macOS 12 to 14: right-click
+   the `.pkg`, choose **Open**, then **Open** again. Either way it installs
+   `obs-mpv.plugin` into `~/Library/Application Support/obs-studio/plugins`.
+   Terminal alternative that skips the dialogs:
+   `installer -pkg obs-mpv-<version>-macos-universal.pkg -target CurrentUserHomeDirectory`
 4. Start OBS and add an **mpv Media** source.
 
 The plugin loads libmpv from Homebrew at runtime (`/opt/homebrew/lib` or

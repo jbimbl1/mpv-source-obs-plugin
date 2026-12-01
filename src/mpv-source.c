@@ -223,7 +223,8 @@ static void read_settings_locked(struct mpv_source *s, obs_data_t *settings)
 		blog(LOG_INFO, "[obs-mpv] '%s': using yt-dlp at %s", obs_source_get_name(s->source), s->ytdlp_path);
 	} else {
 		blog(LOG_WARNING,
-		     "[obs-mpv] '%s': " PLAT_YTDLP_EXE " not found (setting, plugin folder, PATH); "
+		     "[obs-mpv] '%s': " PLAT_YTDLP_EXE
+		     " not found (setting, plugin folder, Homebrew and ~/.local/bin, PATH); "
 		     "YouTube URLs will not play until it is installed",
 		     obs_source_get_name(s->source));
 	}
