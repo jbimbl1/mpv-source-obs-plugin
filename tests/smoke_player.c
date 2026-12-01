@@ -5,24 +5,23 @@
  * audio/video timestamp relationship.
  *
  * Usage: smoke_player <file-or-url> [seconds]
- * Needs obs.dll on PATH (for bmem/os_gettime_ns), libmpv-2.dll and
- * yt-dlp.exe next to the executable.
+ * Needs obs.dll on PATH (for bmem/os_gettime_ns), libmpv next to the
+ * executable (Windows) or installed, and yt-dlp findable.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <windows.h>
-
 #include "mpv-audio.h"
 #include "mpv-player.h"
 #include "options.h"
+#include "platform.h"
 
-static volatile LONG g_frames;
-static volatile LONG g_audio_frames;
-static volatile LONG g_started;
-static volatile LONG g_ended;
-static volatile LONG g_has_video = -1;
+static volatile long g_frames;
+static volatile long g_audio_frames;
+static volatile long g_started;
+static volatile long g_ended;
+static volatile long g_has_video = -1;
 static uint64_t g_first_frame_ts, g_last_frame_ts, g_first_audio_ts, g_last_audio_ts;
 static uint32_t g_w, g_h;
 static struct mpv_audio *g_audio;
@@ -37,7 +36,7 @@ static void on_frame(void *ud, const uint8_t *bgr0, uint32_t w, uint32_t h, uint
 	g_last_frame_ts = ts;
 	g_w = w;
 	g_h = h;
-	InterlockedIncrement(&g_frames);
+	os_atomic_add(&g_frames, 1);
 }
 
 static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
@@ -47,27 +46,27 @@ static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
 	if (!g_first_audio_ts)
 		g_first_audio_ts = ts;
 	g_last_audio_ts = ts;
-	InterlockedAdd(&g_audio_frames, (LONG)frames);
+	os_atomic_add(&g_audio_frames, (long)frames);
 }
 
 static void on_started(void *ud)
 {
 	(void)ud;
-	InterlockedIncrement(&g_started);
+	os_atomic_add(&g_started, 1);
 	printf("[event] media started\n");
 }
 
 static void on_ended(void *ud)
 {
 	(void)ud;
-	InterlockedIncrement(&g_ended);
+	os_atomic_add(&g_ended, 1);
 	printf("[event] media ended\n");
 }
 
 static void on_has_video(void *ud, bool has_video)
 {
 	(void)ud;
-	InterlockedExchange(&g_has_video, has_video ? 1 : 0);
+	g_has_video = has_video ? 1 : 0;
 	printf("[event] has_video=%d\n", has_video);
 }
 
@@ -86,11 +85,9 @@ int main(int argc, char **argv)
 	const char *url = argv[1];
 	int seconds = argc > 2 ? atoi(argv[2]) : 12;
 
-	char exe[MAX_PATH];
-	GetModuleFileNameA(NULL, exe, MAX_PATH);
-	char *slash = strrchr(exe, '\\');
-	if (slash)
-		*slash = 0;
+	char exe[OS_PATH_MAX];
+	if (!os_plugin_dir(exe, sizeof(exe)))
+		exe[0] = 0;
 
 	struct mpv_opt_list opts;
 	options_list_init(&opts);
@@ -125,9 +122,7 @@ int main(int argc, char **argv)
 		.shuffle = false,
 	};
 
-	LARGE_INTEGER t0, now, freq;
-	QueryPerformanceFrequency(&freq);
-	QueryPerformanceCounter(&t0);
+	uint64_t t0 = os_monotonic_ns();
 	struct mpv_player *p = mpv_player_create(&cfg, &cb);
 	if (!p) {
 		fprintf(stderr, "player creation failed\n");
@@ -135,9 +130,8 @@ int main(int argc, char **argv)
 	}
 
 	for (int i = 1; i <= seconds; i++) {
-		Sleep(1000);
-		QueryPerformanceCounter(&now);
-		double el = (double)(now.QuadPart - t0.QuadPart) / (double)freq.QuadPart;
+		os_sleep_ms(1000);
+		double el = (double)(os_monotonic_ns() - t0) / 1e9;
 		printf("t=%5.1fs frames=%ld (%ux%u) audio_frames=%ld (%.2fs) state=%d time=%lld/%lld ms\n", el,
 		       g_frames, g_w, g_h, g_audio_frames, g_audio_frames / 48000.0, (int)mpv_player_state(p),
 		       (long long)mpv_player_time_ms(p), (long long)mpv_player_duration_ms(p));
@@ -146,24 +140,23 @@ int main(int argc, char **argv)
 
 	/* Exercise the controls once. */
 	mpv_player_set_pause(p, true);
-	Sleep(500);
-	LONG frames_paused = g_frames;
-	Sleep(700);
-	LONG frames_paused2 = g_frames;
+	os_sleep_ms(500);
+	long frames_paused = g_frames;
+	os_sleep_ms(700);
+	long frames_paused2 = g_frames;
 	mpv_player_set_pause(p, false);
 	mpv_player_seek_ms(p, 5000);
-	Sleep(1500);
+	os_sleep_ms(1500);
 
-	QueryPerformanceCounter(&now);
+	uint64_t now = os_monotonic_ns();
 	printf("destroying player...\n");
 	fflush(stdout);
 	mpv_player_destroy(p);
-	LARGE_INTEGER t1;
-	QueryPerformanceCounter(&t1);
+	uint64_t t1 = os_monotonic_ns();
 	mpv_audio_destroy(g_audio);
 	options_list_free(&opts);
 
-	double destroy_s = (double)(t1.QuadPart - now.QuadPart) / (double)freq.QuadPart;
+	double destroy_s = (double)(t1 - now) / 1e9;
 	printf("\nsummary: frames=%ld audio_frames=%ld (%.2fs) started=%ld ended=%ld paused_frame_delta=%ld destroy=%.2fs\n",
 	       g_frames, g_audio_frames, g_audio_frames / 48000.0, g_started, g_ended, frames_paused2 - frames_paused,
 	       destroy_s);
@@ -174,7 +167,7 @@ int main(int argc, char **argv)
 
 	/* Audio-only input: no frames expected, but audio must not run far ahead of real time. */
 	bool audio_only = g_has_video != 1;
-	double wall_s = (double)(t1.QuadPart - t0.QuadPart) / (double)freq.QuadPart;
+	double wall_s = (double)(t1 - t0) / 1e9;
 	bool audio_rate_ok = !audio_only || g_audio_frames / 48000.0 <= wall_s + MPV_AUDIO_MAX_LEAD_NS / 1e9 + 0.5;
 	bool ok = (g_frames > 0 || audio_only) && g_audio_frames > 0 && audio_rate_ok && destroy_s < 5.0;
 	printf("%s\n", ok ? "SMOKE OK" : "SMOKE FAILED");

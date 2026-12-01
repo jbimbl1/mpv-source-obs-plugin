@@ -1,10 +1,9 @@
 #include "mpv-player.h"
+#include "platform.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
-#include <windows.h>
 
 #include <util/bmem.h>
 #include <util/platform.h>
@@ -36,13 +35,13 @@ struct mpv_player {
 	bool loop;
 	bool shuffle;
 
-	HANDLE event_thread;
-	HANDLE render_thread;
+	os_thread_t *event_thread;
+	os_thread_t *render_thread;
 	volatile bool stop;
-	HANDLE render_event; /* auto-reset */
+	os_event_t *render_event; /* auto-reset */
 
 	/* Observed state, guarded by lock. */
-	CRITICAL_SECTION lock;
+	os_mutex_t *lock;
 	int64_t dwidth;
 	int64_t dheight;
 	bool pause;
@@ -80,7 +79,7 @@ static void logf_(struct mpv_player *p, int level, const char *fmt, ...)
 static void on_render_update(void *ud)
 {
 	struct mpv_player *p = ud;
-	SetEvent(p->render_event);
+	os_event_set(p->render_event);
 }
 
 static bool ensure_buffer(struct mpv_player *p, uint32_t w, uint32_t h)
@@ -103,10 +102,10 @@ static bool ensure_buffer(struct mpv_player *p, uint32_t w, uint32_t h)
 
 static void render_frame(struct mpv_player *p)
 {
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	int64_t w = p->dwidth;
 	int64_t h = p->dheight;
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 
 	if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
 		w = FALLBACK_WIDTH;
@@ -139,12 +138,12 @@ static void render_frame(struct mpv_player *p)
 		p->cb.on_frame(p->cb.userdata, p->buf, (uint32_t)w, (uint32_t)h, p->buf_stride, os_gettime_ns());
 }
 
-static DWORD WINAPI render_thread_fn(LPVOID arg)
+static void render_thread_fn(void *arg)
 {
 	struct mpv_player *p = arg;
 
 	while (!p->stop) {
-		if (WaitForSingleObject(p->render_event, 100) != WAIT_OBJECT_0)
+		if (!os_event_wait(p->render_event, 100))
 			continue;
 		if (p->stop)
 			break;
@@ -153,7 +152,6 @@ static DWORD WINAPI render_thread_fn(LPVOID arg)
 		if (flags & MPV_RENDER_UPDATE_FRAME)
 			render_frame(p);
 	}
-	return 0;
 }
 
 /* ------------------------------------------------------------------ events */
@@ -199,7 +197,7 @@ static void handle_property(struct mpv_player *p, mpv_event_property *prop, uint
 	bool has_video_changed = false;
 	bool has_video = false;
 
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	switch ((enum observed_prop)id) {
 	case PROP_DWIDTH:
 	case PROP_DHEIGHT: {
@@ -231,13 +229,13 @@ static void handle_property(struct mpv_player *p, mpv_event_property *prop, uint
 		p->time_pos = prop->format == MPV_FORMAT_DOUBLE ? *(double *)prop->data : 0.0;
 		break;
 	}
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 
 	if (has_video_changed && p->cb.on_has_video)
 		p->cb.on_has_video(p->cb.userdata, has_video);
 }
 
-static DWORD WINAPI event_thread_fn(LPVOID arg)
+static void event_thread_fn(void *arg)
 {
 	struct mpv_player *p = arg;
 
@@ -247,7 +245,7 @@ static DWORD WINAPI event_thread_fn(LPVOID arg)
 		case MPV_EVENT_NONE:
 			break;
 		case MPV_EVENT_SHUTDOWN:
-			return 0;
+			return;
 		case MPV_EVENT_LOG_MESSAGE: {
 			mpv_event_log_message *m = ev->data;
 			if (is_cosmetic_desync_message(m))
@@ -262,11 +260,11 @@ static DWORD WINAPI event_thread_fn(LPVOID arg)
 			break;
 		}
 		case MPV_EVENT_START_FILE:
-			EnterCriticalSection(&p->lock);
+			os_mutex_lock(p->lock);
 			p->started_once = true;
 			p->ended = false;
 			p->stopped_by_user = false;
-			LeaveCriticalSection(&p->lock);
+			os_mutex_unlock(p->lock);
 			if (p->cb.on_media_started)
 				p->cb.on_media_started(p->cb.userdata);
 			break;
@@ -278,12 +276,12 @@ static DWORD WINAPI event_thread_fn(LPVOID arg)
 		}
 		case MPV_EVENT_IDLE: {
 			bool notify = false;
-			EnterCriticalSection(&p->lock);
+			os_mutex_lock(p->lock);
 			if (p->started_once && !p->ended) {
 				p->ended = true;
 				notify = true;
 			}
-			LeaveCriticalSection(&p->lock);
+			os_mutex_unlock(p->lock);
 			if (notify && p->cb.on_media_ended)
 				p->cb.on_media_ended(p->cb.userdata);
 			break;
@@ -295,7 +293,6 @@ static DWORD WINAPI event_thread_fn(LPVOID arg)
 			break;
 		}
 	}
-	return 0;
 }
 
 /* ------------------------------------------------------------------ setup */
@@ -348,11 +345,10 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 	p->playlist = bzalloc(sizeof(char *) * (cfg->playlist_count + 1));
 	for (size_t i = 0; i < cfg->playlist_count; i++)
 		p->playlist[i] = bstrdup(cfg->playlist[i]);
-	InitializeCriticalSection(&p->lock);
-
-	p->render_event = CreateEventW(NULL, FALSE, FALSE, NULL);
-	if (!p->render_event) {
-		logf_(p, LOG_ERROR, "CreateEvent failed");
+	p->lock = os_mutex_create();
+	p->render_event = os_event_create(false);
+	if (!p->lock || !p->render_event) {
+		logf_(p, LOG_ERROR, "mutex/event creation failed");
 		goto fail;
 	}
 
@@ -431,13 +427,13 @@ struct mpv_player *mpv_player_create(const struct mpv_player_config *cfg, const 
 	}
 	mpv_render_context_set_update_callback(p->rctx, on_render_update, p);
 
-	p->render_thread = CreateThread(NULL, 0, render_thread_fn, p, 0, NULL);
+	p->render_thread = os_thread_create(render_thread_fn, p);
 	if (!p->render_thread) {
 		logf_(p, LOG_ERROR, "failed to start render thread");
 		goto fail;
 	}
 
-	p->event_thread = CreateThread(NULL, 0, event_thread_fn, p, 0, NULL);
+	p->event_thread = os_thread_create(event_thread_fn, p);
 	if (!p->event_thread) {
 		logf_(p, LOG_ERROR, "failed to start event thread");
 		goto fail;
@@ -467,24 +463,21 @@ void mpv_player_destroy(struct mpv_player *p)
 	if (p->rctx)
 		mpv_render_context_set_update_callback(p->rctx, NULL, NULL);
 	if (p->render_thread) {
-		SetEvent(p->render_event);
-		WaitForSingleObject(p->render_thread, INFINITE);
-		CloseHandle(p->render_thread);
+		os_event_set(p->render_event);
+		os_thread_join(p->render_thread);
 	}
 	if (p->rctx)
 		mpv_render_context_free(p->rctx);
 
 	if (p->event_thread) {
 		mpv_wakeup(p->mpv);
-		WaitForSingleObject(p->event_thread, INFINITE);
-		CloseHandle(p->event_thread);
+		os_thread_join(p->event_thread);
 	}
 	if (p->mpv)
 		mpv_terminate_destroy(p->mpv);
 
-	if (p->render_event)
-		CloseHandle(p->render_event);
-	DeleteCriticalSection(&p->lock);
+	os_event_destroy(p->render_event);
+	os_mutex_destroy(p->lock);
 
 	for (size_t i = 0; i < p->playlist_count; i++)
 		bfree(p->playlist[i]);
@@ -515,9 +508,9 @@ void mpv_player_stop(struct mpv_player *p)
 {
 	if (!p)
 		return;
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	p->stopped_by_user = true;
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 	const char *cmd[] = {"stop", NULL};
 	command(p, cmd);
 }
@@ -550,9 +543,9 @@ int64_t mpv_player_duration_ms(struct mpv_player *p)
 {
 	if (!p)
 		return 0;
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	double d = p->duration;
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 	return d > 0 ? (int64_t)(d * 1000.0) : 0;
 }
 
@@ -560,9 +553,9 @@ int64_t mpv_player_time_ms(struct mpv_player *p)
 {
 	if (!p)
 		return 0;
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	double t = p->time_pos;
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 	return t > 0 ? (int64_t)(t * 1000.0) : 0;
 }
 
@@ -579,7 +572,7 @@ enum obs_media_state mpv_player_state(struct mpv_player *p)
 	if (!p)
 		return OBS_MEDIA_STATE_NONE;
 
-	EnterCriticalSection(&p->lock);
+	os_mutex_lock(p->lock);
 	enum obs_media_state s;
 	if (!p->started_once)
 		s = OBS_MEDIA_STATE_OPENING;
@@ -591,6 +584,6 @@ enum obs_media_state mpv_player_state(struct mpv_player *p)
 		s = OBS_MEDIA_STATE_BUFFERING;
 	else
 		s = OBS_MEDIA_STATE_PLAYING;
-	LeaveCriticalSection(&p->lock);
+	os_mutex_unlock(p->lock);
 	return s;
 }

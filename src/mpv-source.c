@@ -2,8 +2,6 @@
  * "mpv Media" OBS source: settings/properties, visibility behavior and media
  * controls, wired to mpv-player.c (video + events) and mpv-audio.c (audio).
  */
-#include <windows.h>
-
 #include <obs-module.h>
 #include <util/bmem.h>
 #include <util/platform.h>
@@ -12,6 +10,7 @@
 #include "mpv-player.h"
 #include "mpv-source.h"
 #include "options.h"
+#include "platform.h"
 
 #define T(key) obs_module_text(key)
 
@@ -35,7 +34,7 @@ struct mpv_source {
 	obs_source_t *source;
 
 	/* Guards player/audio against concurrent create/destroy from the UI vs. show/hide. */
-	CRITICAL_SECTION lock;
+	os_mutex_t *lock;
 	struct mpv_player *player;
 	struct mpv_audio *audio;
 
@@ -116,9 +115,9 @@ static void stop_player_locked(struct mpv_source *s)
 	struct mpv_player *player = s->player;
 	s->player = NULL;
 	/* Player threads may still call on_has_video → takes s->lock; release while joining. */
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 	mpv_player_destroy(player);
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 
 	if (s->audio) {
 		mpv_audio_destroy(s->audio);
@@ -299,20 +298,20 @@ static obs_properties_t *mpv_source_get_properties(void *data)
 static void mpv_source_update(void *data, obs_data_t *settings)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	read_settings_locked(s, settings);
 	if (should_play_now(s))
 		start_player_locked(s, false);
 	else if (s->player)
 		stop_player_locked(s);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void *mpv_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct mpv_source *s = bzalloc(sizeof(*s));
 	s->source = source;
-	InitializeCriticalSection(&s->lock);
+	s->lock = os_mutex_create();
 	options_list_init(&s->options);
 	s->shown = obs_source_showing(source);
 	mpv_source_update(s, settings);
@@ -322,21 +321,21 @@ static void *mpv_source_create(obs_data_t *settings, obs_source_t *source)
 static void mpv_source_destroy(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	if (s->player)
 		stop_player_locked(s);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 
 	free_playlist(s);
 	options_list_free(&s->options);
-	DeleteCriticalSection(&s->lock);
+	os_mutex_destroy(s->lock);
 	bfree(s);
 }
 
 static void mpv_source_show(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	s->shown = true;
 	switch (s->behavior) {
 	case BEHAVIOR_STOP_RESTART:
@@ -356,13 +355,13 @@ static void mpv_source_show(void *data)
 			start_player_locked(s, false);
 		break;
 	}
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void mpv_source_hide(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	s->shown = false;
 	switch (s->behavior) {
 	case BEHAVIOR_STOP_RESTART:
@@ -377,7 +376,7 @@ static void mpv_source_hide(void *data)
 	case BEHAVIOR_ALWAYS_PLAY:
 		break;
 	}
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 /* Media controls. The player pointer is only replaced under s->lock. */
@@ -385,82 +384,82 @@ static void mpv_source_hide(void *data)
 static void mpv_source_play_pause(void *data, bool pause)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	if (!s->player && !pause)
 		start_player_locked(s, false);
 	else
 		mpv_player_set_pause(s->player, pause);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void mpv_source_restart(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	if (s->player)
 		mpv_player_restart(s->player);
 	else
 		start_player_locked(s, false);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void mpv_source_stop(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	mpv_player_stop(s->player);
 	obs_source_output_video(s->source, NULL);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void mpv_source_next(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	mpv_player_next(s->player);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static void mpv_source_previous(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	mpv_player_prev(s->player);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static int64_t mpv_source_get_duration(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	int64_t v = mpv_player_duration_ms(s->player);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 	return v;
 }
 
 static int64_t mpv_source_get_time(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	int64_t v = mpv_player_time_ms(s->player);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 	return v;
 }
 
 static void mpv_source_set_time(void *data, int64_t ms)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	mpv_player_seek_ms(s->player, ms);
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 }
 
 static enum obs_media_state mpv_source_get_state(void *data)
 {
 	struct mpv_source *s = data;
-	EnterCriticalSection(&s->lock);
+	os_mutex_lock(s->lock);
 	enum obs_media_state st = s->player ? mpv_player_state(s->player) : OBS_MEDIA_STATE_STOPPED;
-	LeaveCriticalSection(&s->lock);
+	os_mutex_unlock(s->lock);
 	return st;
 }
 
