@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define YTDLP_EXE "yt-dlp.exe"
+#include "platform.h"
 
 static char *dup_range(const char *begin, const char *end)
 {
@@ -151,10 +151,34 @@ static bool try_candidate(const char *dir, size_t dir_len, char *out, size_t out
 	if (dir_len == 0)
 		return false;
 	bool has_sep = dir[dir_len - 1] == '\\' || dir[dir_len - 1] == '/';
-	int n = snprintf(out, out_size, "%.*s%s" YTDLP_EXE, (int)dir_len, dir, has_sep ? "" : "\\");
+	int n = snprintf(out, out_size, "%.*s%s" OS_YTDLP_EXE, (int)dir_len, dir, has_sep ? "" : OS_PATH_SEP_STR);
 	if (n < 0 || (size_t)n >= out_size)
 		return false;
 	return file_exists(out);
+}
+
+size_t options_ytdlp_extra_dirs(const char **out, size_t max)
+{
+	size_t n = 0;
+#ifdef _WIN32
+	(void)out;
+	(void)max;
+#elif defined(__APPLE__)
+	if (n < max)
+		out[n++] = "/opt/homebrew/bin";
+	if (n < max)
+		out[n++] = "/usr/local/bin";
+#else
+	static char local_bin[OS_PATH_MAX];
+	const char *home = os_getenv("HOME");
+	if (home && n < max) {
+		snprintf(local_bin, sizeof(local_bin), "%s/.local/bin", home);
+		out[n++] = local_bin;
+	}
+	if (n < max)
+		out[n++] = "/usr/local/bin";
+#endif
+	return n;
 }
 
 bool options_find_ytdlp(const char *configured, const char *plugin_dir, char *out, size_t out_size)
@@ -175,19 +199,28 @@ bool options_find_ytdlp(const char *configured, const char *plugin_dir, char *ou
 			return true;
 	}
 
-	const char *path = getenv("PATH");
+	const char *extra[8];
+	size_t n_extra = options_ytdlp_extra_dirs(extra, 8);
+	for (size_t i = 0; i < n_extra; i++) {
+		if (try_candidate(extra[i], strlen(extra[i]), out, out_size))
+			return true;
+	}
+
+	const char *path = os_getenv("PATH");
 	if (path) {
 		const char *p = path;
 		while (*p) {
-			const char *sep = strchr(p, ';');
+			const char *sep = strchr(p, OS_PATH_LIST_SEP);
 			const char *end = sep ? sep : p + strlen(p);
 			const char *b = p;
 			const char *e = end;
 			trim(&b, &e);
+#ifdef _WIN32
 			if (e - b >= 2 && *b == '"' && *(e - 1) == '"') {
 				b++;
 				e--;
 			}
+#endif
 			if (try_candidate(b, (size_t)(e - b), out, out_size))
 				return true;
 			if (!sep)

@@ -64,6 +64,7 @@ const char *os_getenv(const char *name);
 
 #ifdef _WIN32
 #define OS_PATH_SEP '\\'
+#define OS_PATH_SEP_STR "\\"
 #define OS_PATH_LIST_SEP ';'
 #define OS_YTDLP_EXE "yt-dlp.exe"
 #else

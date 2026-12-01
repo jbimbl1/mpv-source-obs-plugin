@@ -9,7 +9,7 @@ add_test(NAME mpv_api COMMAND test_mpv_api)
 add_custom_command(TARGET test_mpv_api POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OBS_MPV_DEPS}/libmpv/libmpv-2.dll" "$<TARGET_FILE_DIR:test_mpv_api>")
 
-add_executable(test_options test_options.c ../src/options.c)
+add_executable(test_options test_options.c ../src/options.c ../src/platform-win32.c ../src/platform-posix.c)
 target_link_libraries(test_options PRIVATE obs-mpv-common)
 add_test(NAME options COMMAND test_options)
 

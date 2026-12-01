@@ -118,12 +118,41 @@ static void ytdl_format_presets(void)
 }
 
 /* Fake file system for options_find_ytdlp. */
+#ifdef _WIN32
+#define FX_CONFIGURED "D:\\bin\\yt-dlp.exe"
+#define FX_MISSING "D:\\missing\\yt-dlp.exe"
+#define FX_PLUGIN_DIR "C:\\plugin"
+#define FX_PLUGIN_HIT "C:\\plugin\\yt-dlp.exe"
+#define FX_PATH "C:\\nowhere;\"C:\\tools\";C:\\also\\"
+#define FX_TOOLS_HIT "C:\\tools\\yt-dlp.exe"
+#define FX_ALSO_HIT "C:\\also\\yt-dlp.exe"
+#define path_eq(a, b) (_stricmp((a), (b)) == 0)
+#else
+#define FX_CONFIGURED "/bin/yt-dlp"
+#define FX_MISSING "/missing/yt-dlp"
+#define FX_PLUGIN_DIR "/plugin"
+#define FX_PLUGIN_HIT "/plugin/yt-dlp"
+#define FX_PATH "/nowhere:/tools:/also/"
+#define FX_TOOLS_HIT "/tools/yt-dlp"
+#define FX_ALSO_HIT "/also/yt-dlp"
+#define path_eq(a, b) (strcmp((a), (b)) == 0)
+#endif
+
+static void set_env(const char *name, const char *value)
+{
+#ifdef _WIN32
+	_putenv_s(name, value);
+#else
+	setenv(name, value, 1);
+#endif
+}
+
 static const char *existing_paths[4];
 
 static bool fake_exists(const char *path)
 {
 	for (size_t i = 0; i < 4; i++) {
-		if (existing_paths[i] && _stricmp(existing_paths[i], path) == 0)
+		if (existing_paths[i] && path_eq(existing_paths[i], path))
 			return true;
 	}
 	return false;
@@ -133,36 +162,86 @@ static void find_ytdlp_order(void)
 {
 	char out[512];
 	options_set_file_exists(fake_exists);
-	_putenv_s("PATH", "C:\\nowhere;\"C:\\tools\";C:\\also\\");
+	set_env("PATH", FX_PATH);
 
 	/* 1. configured path wins when it exists */
-	existing_paths[0] = "D:\\bin\\yt-dlp.exe";
-	existing_paths[1] = "C:\\plugin\\yt-dlp.exe";
-	existing_paths[2] = "C:\\tools\\yt-dlp.exe";
+	existing_paths[0] = FX_CONFIGURED;
+	existing_paths[1] = FX_PLUGIN_HIT;
+	existing_paths[2] = FX_TOOLS_HIT;
 	existing_paths[3] = NULL;
-	CHECK(options_find_ytdlp("D:\\bin\\yt-dlp.exe", "C:\\plugin", out, sizeof(out)));
-	CHECK_STR(out, "D:\\bin\\yt-dlp.exe");
+	CHECK(options_find_ytdlp(FX_CONFIGURED, FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, FX_CONFIGURED);
 
 	/* 2. configured but missing -> plugin dir */
-	CHECK(options_find_ytdlp("D:\\missing\\yt-dlp.exe", "C:\\plugin", out, sizeof(out)));
-	CHECK_STR(out, "C:\\plugin\\yt-dlp.exe");
+	CHECK(options_find_ytdlp(FX_MISSING, FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, FX_PLUGIN_HIT);
 
-	/* 3. nothing configured, not in plugin dir -> PATH (quotes stripped) */
+	/* 3. nothing configured, not in plugin dir -> PATH (quotes stripped on Windows) */
 	existing_paths[1] = NULL;
-	CHECK(options_find_ytdlp("", "C:\\plugin", out, sizeof(out)));
-	CHECK_STR(out, "C:\\tools\\yt-dlp.exe");
+	CHECK(options_find_ytdlp("", FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, FX_TOOLS_HIT);
 
-	/* 4. PATH entry with trailing backslash is handled */
-	existing_paths[2] = "C:\\also\\yt-dlp.exe";
-	CHECK(options_find_ytdlp(NULL, "C:\\plugin", out, sizeof(out)));
-	CHECK_STR(out, "C:\\also\\yt-dlp.exe");
+	/* 4. PATH entry with trailing separator is handled */
+	existing_paths[2] = FX_ALSO_HIT;
+	CHECK(options_find_ytdlp(NULL, FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, FX_ALSO_HIT);
 
-	/* 5. nowhere -> false, out untouched as empty string */
+	/* 5. nowhere -> false, out is the empty string */
 	existing_paths[2] = NULL;
 	out[0] = 'x';
-	CHECK(!options_find_ytdlp("", "C:\\plugin", out, sizeof(out)));
+	CHECK(!options_find_ytdlp("", FX_PLUGIN_DIR, out, sizeof(out)));
 	CHECK(out[0] == 0);
 
+	options_set_file_exists(NULL);
+}
+
+static void extra_dirs_match_platform(void)
+{
+	const char *dirs[4];
+#ifdef _WIN32
+	CHECK(options_ytdlp_extra_dirs(dirs, 4) == 0);
+#elif defined(__APPLE__)
+	size_t n = options_ytdlp_extra_dirs(dirs, 4);
+	CHECK(n == 2);
+	if (n == 2) {
+		CHECK_STR(dirs[0], "/opt/homebrew/bin");
+		CHECK_STR(dirs[1], "/usr/local/bin");
+	}
+#else
+	set_env("HOME", "/home/t");
+	size_t n = options_ytdlp_extra_dirs(dirs, 4);
+	CHECK(n == 2);
+	if (n == 2) {
+		CHECK_STR(dirs[0], "/home/t/.local/bin");
+		CHECK_STR(dirs[1], "/usr/local/bin");
+	}
+#endif
+}
+
+static void find_ytdlp_checks_platform_dirs_before_path(void)
+{
+	char out[512];
+	options_set_file_exists(fake_exists);
+	const char *dirs[4];
+	size_t n = options_ytdlp_extra_dirs(dirs, 4);
+#ifdef _WIN32
+	CHECK(n == 0);
+	set_env("PATH", "C:\\tools");
+	existing_paths[0] = FX_TOOLS_HIT;
+	existing_paths[1] = NULL;
+	CHECK(options_find_ytdlp(NULL, FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, FX_TOOLS_HIT);
+#else
+	CHECK(n >= 1);
+	char extra_hit[512];
+	snprintf(extra_hit, sizeof(extra_hit), "%s/yt-dlp", dirs[0]);
+	set_env("PATH", "/tools");
+	existing_paths[0] = FX_TOOLS_HIT;
+	existing_paths[1] = extra_hit;
+	existing_paths[2] = NULL;
+	CHECK(options_find_ytdlp(NULL, FX_PLUGIN_DIR, out, sizeof(out)));
+	CHECK_STR(out, extra_hit);
+#endif
 	options_set_file_exists(NULL);
 }
 
@@ -177,6 +256,8 @@ int main(void)
 	parse_null_and_empty();
 	ytdl_format_presets();
 	find_ytdlp_order();
+	extra_dirs_match_platform();
+	find_ytdlp_checks_platform_dirs_before_path();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

@@ -223,7 +223,7 @@ static void read_settings_locked(struct mpv_source *s, obs_data_t *settings)
 		blog(LOG_INFO, "[obs-mpv] '%s': using yt-dlp at %s", obs_source_get_name(s->source), s->ytdlp_path);
 	} else {
 		blog(LOG_WARNING,
-		     "[obs-mpv] '%s': yt-dlp.exe not found (setting, plugin folder, PATH); "
+		     "[obs-mpv] '%s': " OS_YTDLP_EXE " not found (setting, plugin folder, PATH); "
 		     "YouTube URLs will not play until it is installed",
 		     obs_source_get_name(s->source));
 	}
@@ -284,7 +284,7 @@ static obs_properties_t *mpv_source_get_properties(void *data)
 	obs_property_set_long_description(p, T("YouTubeQuality.Tooltip"));
 
 	p = obs_properties_add_path(props, S_YTDLP_PATH, T("YtDlpPath"), OBS_PATH_FILE,
-				    "yt-dlp (yt-dlp.exe);;All Files (*.*)", NULL);
+				    "yt-dlp (yt-dlp.exe yt-dlp);;All Files (*.*)", NULL);
 	obs_property_set_long_description(p, T("YtDlpPath.Tooltip"));
 
 	p = obs_properties_add_bool(props, S_SUBTITLES, T("Subtitles"));

@@ -40,8 +40,18 @@ typedef bool (*options_file_exists_fn)(const char *path);
 void options_set_file_exists(options_file_exists_fn fn);
 
 /*
- * Finds yt-dlp.exe: `configured` if non-empty and present, then
- * `<plugin_dir>\yt-dlp.exe`, then each PATH entry. Writes the path to `out`
- * and returns true, or writes "" and returns false.
+ * Directories searched for yt-dlp before PATH, because OBS started from a
+ * desktop launcher often has a minimal PATH: macOS /opt/homebrew/bin and
+ * /usr/local/bin; Linux $HOME/.local/bin (when HOME is set) and /usr/local/bin;
+ * Windows none. Writes up to `max` pointers (valid until the next call) and
+ * returns how many.
+ */
+size_t options_ytdlp_extra_dirs(const char **out, size_t max);
+
+/*
+ * Finds the yt-dlp executable (OS_YTDLP_EXE): `configured` if non-empty and
+ * present, then `<plugin_dir>/yt-dlp[.exe]`, then options_ytdlp_extra_dirs(),
+ * then each PATH entry. Writes the path to `out` and returns true, or writes
+ * "" and returns false.
  */
 bool options_find_ytdlp(const char *configured, const char *plugin_dir, char *out, size_t out_size);
