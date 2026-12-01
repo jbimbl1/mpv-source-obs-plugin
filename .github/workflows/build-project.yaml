@@ -149,8 +149,14 @@ jobs:
       - name: Run Unit Tests
         run: |
           : Run Unit Tests
-          cmake --build build_macos --config ${{ needs.check-event.outputs.config }} --target obs-mpv-tests
-          ctest --test-dir build_macos -C ${{ needs.check-event.outputs.config }} --output-on-failure
+          local -i rc=0
+          cmake --build build_macos --config ${{ needs.check-event.outputs.config }} --target obs-mpv-tests 2>&1 | tee build_macos/tests-build.log || rc=$?
+          if (( rc == 0 )) ctest --test-dir build_macos -C ${{ needs.check-event.outputs.config }} --output-on-failure 2>&1 | tee build_macos/ctest.log || rc=$?
+          print "### macOS unit tests (exit ${rc})" >> $GITHUB_STEP_SUMMARY
+          print '```' >> $GITHUB_STEP_SUMMARY
+          tail -n 150 build_macos/tests-build.log build_macos/ctest.log 2>/dev/null >> $GITHUB_STEP_SUMMARY || true
+          print '```' >> $GITHUB_STEP_SUMMARY
+          exit ${rc}
 
       - name: Package Plugin
         uses: ./.github/actions/package-plugin
@@ -230,8 +236,18 @@ jobs:
       - name: Run Unit Tests
         run: |
           : Run Unit Tests
-          cmake --build build_x86_64 --target obs-mpv-tests
-          ctest --test-dir build_x86_64 --output-on-failure
+          set +e
+          cmake --build build_x86_64 --target obs-mpv-tests 2>&1 | tee build_x86_64/tests-build.log
+          rc=${PIPESTATUS[0]}
+          if [[ ${rc} -eq 0 ]]; then
+            ctest --test-dir build_x86_64 --output-on-failure 2>&1 | tee build_x86_64/ctest.log
+            rc=${PIPESTATUS[0]}
+          fi
+          echo "### Ubuntu unit tests (exit ${rc})" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -n 150 build_x86_64/tests-build.log build_x86_64/ctest.log 2>/dev/null >> $GITHUB_STEP_SUMMARY || true
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          exit ${rc}
 
       - name: Package Plugin
         uses: ./.github/actions/package-plugin
@@ -302,10 +318,19 @@ jobs:
       - name: Run Unit Tests
         run: |
           # Run Unit Tests
-          cmake --build build_x64 --config ${{ needs.check-event.outputs.config }} --target obs-mpv-tests
-          if ( $LASTEXITCODE -ne 0 ) { exit $LASTEXITCODE }
-          ctest --test-dir build_x64 -C ${{ needs.check-event.outputs.config }} --output-on-failure
-          if ( $LASTEXITCODE -ne 0 ) { exit $LASTEXITCODE }
+          cmake --build build_x64 --config ${{ needs.check-event.outputs.config }} --target obs-mpv-tests 2>&1 | Tee-Object -FilePath build_x64/tests-build.log
+          $rc = $LASTEXITCODE
+          if ( $rc -eq 0 ) {
+            ctest --test-dir build_x64 -C ${{ needs.check-event.outputs.config }} --output-on-failure 2>&1 | Tee-Object -FilePath build_x64/ctest.log
+            $rc = $LASTEXITCODE
+          }
+          "### Windows unit tests (exit $rc)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          foreach ( $f in @('build_x64/tests-build.log', 'build_x64/ctest.log') ) {
+            if ( Test-Path $f ) { Get-Content $f -Tail 150 | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          }
+          '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ( $rc -ne 0 ) { exit $rc }
 
       - name: Package Plugin
         uses: ./.github/actions/package-plugin
