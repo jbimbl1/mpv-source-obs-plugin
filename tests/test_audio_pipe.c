@@ -1,10 +1,22 @@
-/* Tests for src/mpv-audio.c: a Win32 named-pipe PCM reader. */
+/*
+ * Tests for src/mpv-audio.c: the PCM reader over a named pipe (Windows) or a
+ * FIFO (POSIX). The writer side below stands in for mpv's ao=pcm.
+ */
 #include <stdio.h>
 #include <string.h>
 
-#include <windows.h>
-
+#include "audio-pipe.h"
 #include "mpv-audio.h"
+#include "platform.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static int failures;
 
@@ -16,11 +28,91 @@ static int failures;
 		}                                                                   \
 	} while (0)
 
+/* ------------------------------------------------------------------ writer side */
+
+#ifdef _WIN32
+typedef HANDLE client_t;
+#define CLIENT_INVALID INVALID_HANDLE_VALUE
+
+static client_t open_client(const char *path)
+{
+	for (int i = 0; i < 200; i++) {
+		HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+		if (h != INVALID_HANDLE_VALUE)
+			return h;
+		DWORD err = GetLastError();
+		if (err == ERROR_PIPE_BUSY || err == ERROR_FILE_NOT_FOUND)
+			os_sleep_ms(10);
+		else
+			break;
+	}
+	return INVALID_HANDLE_VALUE;
+}
+
+static bool write_all(client_t h, const void *data, size_t len)
+{
+	const char *p = data;
+	while (len) {
+		DWORD w = 0;
+		if (!WriteFile(h, p, (DWORD)len, &w, NULL))
+			return false;
+		p += w;
+		len -= w;
+	}
+	return true;
+}
+
+static void close_client(client_t h)
+{
+	CloseHandle(h);
+}
+#else
+typedef int client_t;
+#define CLIENT_INVALID (-1)
+
+/* Opening a FIFO for writing blocks until the reader has it open: that is the rendezvous. */
+static client_t open_client(const char *path)
+{
+	for (int i = 0; i < 200; i++) {
+		int fd = open(path, O_WRONLY);
+		if (fd >= 0)
+			return fd;
+		if (errno == ENOENT || errno == EINTR)
+			os_sleep_ms(10);
+		else
+			break;
+	}
+	return -1;
+}
+
+static bool write_all(client_t fd, const void *data, size_t len)
+{
+	const char *p = data;
+	while (len) {
+		ssize_t w = write(fd, p, len);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			return false;
+		}
+		p += w;
+		len -= (size_t)w;
+	}
+	return true;
+}
+
+static void close_client(client_t fd)
+{
+	close(fd);
+}
+#endif
+
+/* ------------------------------------------------------------------ capture */
+
 struct capture {
-	volatile LONG frames;
-	volatile LONG calls;
-	volatile LONG bad_timestamp;
-	uint64_t expected_ts;
+	volatile long frames;
+	volatile long calls;
+	volatile long bad_timestamp;
 };
 
 #define FAKE_NOW 1234567890ULL
@@ -37,48 +129,27 @@ static void on_audio(void *ud, const float *samples, size_t frames, uint64_t ts)
 	(void)samples;
 	uint64_t expected = FAKE_NOW + (uint64_t)c->frames * 1000000000ULL / MPV_AUDIO_RATE;
 	if (ts != expected)
-		InterlockedIncrement(&c->bad_timestamp);
-	InterlockedAdd(&c->frames, (LONG)frames);
-	InterlockedIncrement(&c->calls);
+		os_atomic_add(&c->bad_timestamp, 1);
+	os_atomic_add(&c->frames, (long)frames);
+	os_atomic_add(&c->calls, 1);
 }
 
-static HANDLE open_client(const char *path)
-{
-	for (int i = 0; i < 200; i++) {
-		HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-		if (h != INVALID_HANDLE_VALUE)
-			return h;
-		DWORD err = GetLastError();
-		if (err == ERROR_PIPE_BUSY || err == ERROR_FILE_NOT_FOUND)
-			Sleep(10);
-		else
-			break;
-	}
-	return INVALID_HANDLE_VALUE;
-}
-
-static bool write_all(HANDLE h, const void *data, DWORD len)
-{
-	const char *p = data;
-	while (len) {
-		DWORD w = 0;
-		if (!WriteFile(h, p, len, &w, NULL))
-			return false;
-		p += w;
-		len -= w;
-	}
-	return true;
-}
-
-static bool wait_frames(struct capture *c, LONG expected)
+static bool wait_frames(struct capture *c, long expected)
 {
 	for (int i = 0; i < 300; i++) {
 		if (c->frames >= expected)
 			return true;
-		Sleep(10);
+		os_sleep_ms(10);
 	}
 	return false;
 }
+
+static uint64_t ms_since(uint64_t t0)
+{
+	return (os_monotonic_ns() - t0) / 1000000ULL;
+}
+
+/* ------------------------------------------------------------------ tests */
 
 static void delivers_frames_and_carries_remainder(void)
 {
@@ -89,13 +160,13 @@ static void delivers_frames_and_carries_remainder(void)
 		return;
 	mpv_audio_set_clock(a, fake_now);
 
-	HANDLE h = open_client(mpv_audio_pipe_path(a));
-	CHECK(h != INVALID_HANDLE_VALUE);
+	client_t h = open_client(mpv_audio_pipe_path(a));
+	CHECK(h != CLIENT_INVALID);
 
 	char data[800];
 	memset(data, 0, sizeof(data));
 	CHECK(write_all(h, data, 401));
-	Sleep(50); /* make the second write land in a separate read */
+	os_sleep_ms(50); /* make the second write land in a separate read */
 	CHECK(write_all(h, data + 401, 399));
 
 	CHECK(wait_frames(&cap, 100));
@@ -103,7 +174,7 @@ static void delivers_frames_and_carries_remainder(void)
 	CHECK(cap.bad_timestamp == 0);
 	CHECK(cap.calls >= 1 && cap.calls <= 2);
 
-	CloseHandle(h);
+	close_client(h);
 	mpv_audio_destroy(a);
 }
 
@@ -119,20 +190,20 @@ static void survives_reconnect(void)
 	char data[48 * 8];
 	memset(data, 0, sizeof(data));
 
-	HANDLE h = open_client(mpv_audio_pipe_path(a));
-	CHECK(h != INVALID_HANDLE_VALUE);
+	client_t h = open_client(mpv_audio_pipe_path(a));
+	CHECK(h != CLIENT_INVALID);
 	CHECK(write_all(h, data, sizeof(data)));
 	CHECK(wait_frames(&cap, 48));
-	CloseHandle(h);
+	close_client(h);
 
 	h = open_client(mpv_audio_pipe_path(a));
-	CHECK(h != INVALID_HANDLE_VALUE);
+	CHECK(h != CLIENT_INVALID);
 	cap.frames = 0; /* a new connection restarts the sample clock */
 	CHECK(write_all(h, data, sizeof(data)));
 	CHECK(wait_frames(&cap, 48));
 	CHECK(cap.frames == 48);
 	CHECK(cap.bad_timestamp == 0);
-	CloseHandle(h);
+	close_client(h);
 
 	mpv_audio_destroy(a);
 }
@@ -142,9 +213,9 @@ static void destroy_while_waiting_for_client(void)
 	struct capture cap = {0};
 	struct mpv_audio *a = mpv_audio_create(on_audio, &cap);
 	CHECK(a != NULL);
-	DWORD t0 = GetTickCount();
+	uint64_t t0 = os_monotonic_ns();
 	mpv_audio_destroy(a);
-	CHECK(GetTickCount() - t0 < 2000);
+	CHECK(ms_since(t0) < 2000);
 }
 
 static void destroy_while_client_connected_and_silent(void)
@@ -154,13 +225,13 @@ static void destroy_while_client_connected_and_silent(void)
 	CHECK(a != NULL);
 	if (!a)
 		return;
-	HANDLE h = open_client(mpv_audio_pipe_path(a));
-	CHECK(h != INVALID_HANDLE_VALUE);
-	Sleep(50);
-	DWORD t0 = GetTickCount();
+	client_t h = open_client(mpv_audio_pipe_path(a));
+	CHECK(h != CLIENT_INVALID);
+	os_sleep_ms(50);
+	uint64_t t0 = os_monotonic_ns();
 	mpv_audio_destroy(a);
-	CHECK(GetTickCount() - t0 < 2000);
-	CloseHandle(h);
+	CHECK(ms_since(t0) < 2000);
+	close_client(h);
 }
 
 static void pipe_paths_are_unique(void)
@@ -169,11 +240,57 @@ static void pipe_paths_are_unique(void)
 	struct mpv_audio *b = mpv_audio_create(on_audio, NULL);
 	CHECK(a && b);
 	if (a && b) {
-		CHECK(strncmp(mpv_audio_pipe_path(a), "\\\\.\\pipe\\obs-mpv-", 17) == 0);
-		CHECK(strcmp(mpv_audio_pipe_path(a), mpv_audio_pipe_path(b)) != 0);
+		const char *pa = mpv_audio_pipe_path(a);
+#ifdef _WIN32
+		CHECK(strncmp(pa, "\\\\.\\pipe\\obs-mpv-", 17) == 0);
+#else
+		const char *base = strrchr(pa, '/');
+		base = base ? base + 1 : pa;
+		CHECK(strncmp(base, "obs-mpv-", 8) == 0);
+		size_t len = strlen(pa);
+		CHECK(len > 5 && strcmp(pa + len - 5, ".fifo") == 0);
+		struct stat st;
+		CHECK(stat(pa, &st) == 0 && S_ISFIFO(st.st_mode));
+#endif
+		CHECK(strcmp(pa, mpv_audio_pipe_path(b)) != 0);
 	}
 	mpv_audio_destroy(a);
 	mpv_audio_destroy(b);
+}
+
+static void create_replaces_stale_fifo(void)
+{
+#ifndef _WIN32
+	const char *tmp = os_getenv("TMPDIR");
+	char path[OS_PATH_MAX];
+	snprintf(path, sizeof(path), "%s/obs-mpv-stale-test.fifo", tmp ? tmp : "/tmp");
+
+	FILE *f = fopen(path, "w"); /* a stale regular file where the FIFO must go */
+	CHECK(f != NULL);
+	if (f)
+		fclose(f);
+
+	CHECK(audio_pipe_make_fifo(path));
+	struct stat st;
+	CHECK(stat(path, &st) == 0 && S_ISFIFO(st.st_mode));
+	unlink(path);
+#endif
+}
+
+static void fifo_removed_after_destroy(void)
+{
+#ifndef _WIN32
+	struct mpv_audio *a = mpv_audio_create(on_audio, NULL);
+	CHECK(a != NULL);
+	if (!a)
+		return;
+	char path[OS_PATH_MAX];
+	snprintf(path, sizeof(path), "%s", mpv_audio_pipe_path(a));
+	struct stat st;
+	CHECK(stat(path, &st) == 0 && S_ISFIFO(st.st_mode));
+	mpv_audio_destroy(a);
+	CHECK(stat(path, &st) != 0);
+#endif
 }
 
 int main(void)
@@ -183,6 +300,8 @@ int main(void)
 	destroy_while_waiting_for_client();
 	destroy_while_client_connected_and_silent();
 	pipe_paths_are_unique();
+	create_replaces_stale_fifo();
+	fifo_removed_after_destroy();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

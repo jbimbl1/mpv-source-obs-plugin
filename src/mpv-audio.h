@@ -1,7 +1,8 @@
 /*
  * Receives the raw PCM that mpv's "pcm" audio output writes to a named pipe
- * and hands it to a callback in whole frames. Pure Win32, no libobs or libmpv
- * dependency so it can be unit tested.
+ * (Windows) or a FIFO (macOS, Linux) and hands it to a callback in whole
+ * frames. Pure OS API through audio-pipe.h and platform.h, no libobs or
+ * libmpv dependency so it can be unit tested.
  *
  * mpv is configured by the caller with:
  *   ao=pcm  ao-pcm-waveheader=no  ao-pcm-file=<mpv_audio_pipe_path()>

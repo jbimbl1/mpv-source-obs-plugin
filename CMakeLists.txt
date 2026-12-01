@@ -41,6 +41,8 @@ add_library(obs-mpv MODULE
   src/plugin-main.c
   src/options.c
   src/mpv-audio.c
+  src/audio-pipe-win32.c
+  src/audio-pipe-posix.c
   src/mpv-player.c
   src/mpv-source.c
   src/mpv-api.c
