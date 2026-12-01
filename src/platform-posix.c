@@ -198,24 +198,26 @@ bool plat_plugin_dir(char *out, size_t out_size)
 	if (!dladdr((void *)&plat_plugin_dir, &info) || !info.dli_fname || !info.dli_fname[0])
 		return false;
 
-	/* dli_fname may be relative (e.g. an executable started as ./test); resolve it. */
-	char resolved[PLAT_PATH_MAX];
-	const char *full = realpath(info.dli_fname, resolved) ? resolved : info.dli_fname;
+	/*
+	 * dli_fname may be relative (e.g. an executable started as ./test); resolve
+	 * it. realpath() allocates: glibc's fortified variant aborts on a caller
+	 * buffer smaller than PATH_MAX.
+	 */
+	char *resolved = realpath(info.dli_fname, NULL);
+	const char *full = resolved ? resolved : info.dli_fname;
 
+	bool ok = false;
 	const char *slash = strrchr(full, '/');
 	size_t len = slash ? (size_t)(slash - full) : 0;
-	if (len == 0) {
-		/* File in the root directory or no directory component at all. */
-		if (slash)
-			len = 1;
-		else
-			return false;
+	if (len == 0 && slash)
+		len = 1; /* file directly in the root directory */
+	if (len > 0 && len + 1 <= out_size) {
+		memcpy(out, full, len);
+		out[len] = 0;
+		ok = true;
 	}
-	if (len + 1 > out_size)
-		return false;
-	memcpy(out, full, len);
-	out[len] = 0;
-	return true;
+	free(resolved);
+	return ok;
 }
 
 void *plat_dlopen(const char *path)
