@@ -11,6 +11,7 @@
 #include "mpv-source.h"
 #include "options.h"
 #include "platform.h"
+#include "stop-gate.h"
 
 #define T(key) obs_module_text(key)
 
@@ -35,6 +36,7 @@ struct mpv_source {
 
 	/* Guards player/audio against concurrent create/destroy from the UI vs. show/hide. */
 	plat_mutex_t *lock;
+	struct stop_gate *gate; /* a stop releases the lock while joining; starts wait on this */
 	struct mpv_player *player;
 	struct mpv_audio *audio;
 
@@ -109,26 +111,35 @@ static void on_log(void *ud, int level, const char *text)
 
 /* ------------------------------------------------------------------ player lifecycle */
 
-/* Caller holds s->lock. */
+/*
+ * Caller holds s->lock. Returns with the lock held and no player running.
+ * The join inside mpv_player_destroy() must not hold s->lock: the player's
+ * callbacks reach libobs signal handlers, which may call back into this source
+ * (media_get_state and friends take s->lock). The lock is released through the
+ * stop gate so a concurrent start waits instead of creating a second player.
+ */
 static void stop_player_locked(struct mpv_source *s)
 {
+	stop_gate_wait(s->gate, s->lock); /* another thread's stop, if any */
 	struct mpv_player *player = s->player;
+	struct mpv_audio *audio = s->audio;
+	if (!player && !audio)
+		return;
 	s->player = NULL;
-	/* Player threads may still call on_has_video → takes s->lock; release while joining. */
-	plat_mutex_unlock(s->lock);
-	mpv_player_destroy(player);
-	plat_mutex_lock(s->lock);
+	s->audio = NULL;
 
-	if (s->audio) {
-		mpv_audio_destroy(s->audio);
-		s->audio = NULL;
-	}
+	stop_gate_begin(s->gate, s->lock); /* releases s->lock */
+	mpv_player_destroy(player);        /* first: mpv still writes to the audio pipe */
+	mpv_audio_destroy(audio);
+	stop_gate_end(s->gate, s->lock); /* re-takes s->lock */
+
 	obs_source_output_video(s->source, NULL);
 }
 
 /* Caller holds s->lock. */
 static void start_player_locked(struct mpv_source *s, bool start_paused)
 {
+	stop_gate_wait(s->gate, s->lock);
 	if (s->player)
 		stop_player_locked(s);
 	if (!s->playlist_count)
@@ -313,6 +324,7 @@ static void *mpv_source_create(obs_data_t *settings, obs_source_t *source)
 	struct mpv_source *s = bzalloc(sizeof(*s));
 	s->source = source;
 	s->lock = plat_mutex_create();
+	s->gate = stop_gate_create();
 	options_list_init(&s->options);
 	s->shown = obs_source_showing(source);
 	mpv_source_update(s, settings);
@@ -329,6 +341,7 @@ static void mpv_source_destroy(void *data)
 
 	free_playlist(s);
 	options_list_free(&s->options);
+	stop_gate_destroy(s->gate);
 	plat_mutex_destroy(s->lock);
 	bfree(s);
 }

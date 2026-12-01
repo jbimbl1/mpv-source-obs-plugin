@@ -45,6 +45,7 @@ target_sources(
     src/mpv-audio.c
     src/mpv-player.c
     src/mpv-source.c
+    src/stop-gate.c
     src/platform-win32.c
     src/platform-posix.c
     src/audio-pipe-win32.c

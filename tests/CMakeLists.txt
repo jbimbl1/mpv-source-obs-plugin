@@ -16,9 +16,13 @@ obs_mpv_add_test(test_platform test_platform.c ${_platform_sources})
 obs_mpv_add_test(test_options test_options.c ../src/options.c ${_platform_sources})
 obs_mpv_add_test(test_mpv_api test_mpv_api.c ../src/mpv-api.c ${_platform_sources})
 obs_mpv_add_test(test_audio_pipe test_audio_pipe.c ../src/mpv-audio.c ${_pipe_sources} ${_platform_sources})
+obs_mpv_add_test(test_stop_gate test_stop_gate.c ../src/stop-gate.c ${_platform_sources})
 
 # One target CI can build before running ctest.
-add_custom_target(obs-mpv-tests DEPENDS test_platform test_options test_mpv_api test_audio_pipe)
+add_custom_target(
+  obs-mpv-tests
+  DEPENDS test_platform test_options test_mpv_api test_audio_pipe test_stop_gate
+)
 
 # Manual smoke test of the real libmpv pipeline (not part of ctest: needs
 # network, yt-dlp and libobs at runtime). See tests/smoke_player.c.
