@@ -1,7 +1,8 @@
 # obs-mpv: an mpv-backed media source for OBS Studio
 
 Date: 2026-11-09
-Status: draft, awaiting approval
+Status: implemented. Platform scope and packaging superseded by
+`2026-12-01-cross-platform-github-release-design.md` (macOS/Linux, GitHub releases).
 
 ## 1. Goal
 
