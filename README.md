@@ -14,6 +14,9 @@ or cards — only the video and audio reach your scene.
 ## Requirements
 
 - OBS Studio **31 or newer**.
+- Windows: the Vulkan runtime (`vulkan-1.dll`), which every current Intel, AMD and
+  NVIDIA graphics driver installs. The bundled libmpv needs it; without it OBS
+  logs `libmpv not found` with that file named.
 - Windows 10/11 x64, macOS 12 or newer (Apple Silicon or Intel), or Ubuntu 24.04
   x86_64 with OBS from the [obsproject PPA](https://launchpad.net/~obsproject/+archive/ubuntu/obs-studio).
 - **yt-dlp** for YouTube and other sites (mpv itself uses it). The Windows
