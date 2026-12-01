@@ -1,0 +1,69 @@
+name: Mirror dependencies
+run-name: Mirror pinned Windows dependencies 📦
+# Copies the libmpv build and yt-dlp pinned in buildspec.json into a release of
+# this repository (tag = last path segment of mirrorBaseUrl). CMake downloads
+# from that mirror first and from upstream second, because shinchiro's daily
+# libmpv releases are pruned after a few weeks. Run it once after changing the
+# pins, before tagging a release.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mirror:
+    name: Mirror to deps release 📦
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and verify upstream files ⬇️
+        id: fetch
+        run: |
+          : Download and verify upstream files ⬇️
+          if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
+          set -euo pipefail
+
+          mirror_base="$(jq -r '.mirrorBaseUrl' buildspec.json)"
+          tag="${mirror_base##*/}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p mirror
+          notes="Pinned dependencies bundled into the Windows package, mirrored from upstream (see buildspec.json)."$'\n\n'
+          for key in libmpv yt-dlp; do
+            file="$(jq -r ".dependencies[\"${key}\"].file" buildspec.json)"
+            url="$(jq -r ".dependencies[\"${key}\"].upstreamUrl" buildspec.json)"
+            version="$(jq -r ".dependencies[\"${key}\"].version" buildspec.json)"
+            label="$(jq -r ".dependencies[\"${key}\"].label" buildspec.json)"
+            hash="$(jq -r ".dependencies[\"${key}\"].hashes[\"windows-x64\"]" buildspec.json)"
+
+            echo "Downloading ${url}"
+            curl -fL --retry 3 -o "mirror/${file}" "${url}"
+            echo "${hash}  mirror/${file}" | sha256sum -c -
+            notes+="- ${label} ${version}: \`${file}\` from ${url} (sha256 ${hash})"$'\n'
+          done
+          notes+=$'\n'"The libmpv build is GPL; its corresponding source is the shinchiro/mpv-winbuild-cmake tag named in the libmpv URL above."
+          printf '%s\n' "${notes}" > mirror/NOTES.md
+
+      - name: Create or update the deps release 🚀
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.fetch.outputs.tag }}
+        run: |
+          : Create or update the deps release 🚀
+          set -euo pipefail
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --title "Dependencies ${TAG}" --notes-file mirror/NOTES.md --target "${GITHUB_SHA}"
+          else
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file mirror/NOTES.md
+          fi
+          files=()
+          for f in mirror/*; do
+            [[ "${f}" == mirror/NOTES.md ]] && continue
+            files+=("${f}")
+          done
+          gh release upload "${TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name'
