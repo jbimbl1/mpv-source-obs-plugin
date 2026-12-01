@@ -184,3 +184,11 @@ Everything the plugin and mpv report is in the OBS log
 
 GPL-2.0-or-later, see `LICENSE`. The mpv client headers in `include/mpv` are
 ISC licensed (see `include/mpv/LICENSE-ISC.txt`).
+
+The Windows package bundles third-party binaries: libmpv (GPL-3.0, built by
+shinchiro/mpv-winbuild-cmake), yt-dlp (Unlicense) and the LunarG Vulkan loader
+(Apache-2.0). `licenses/THIRD-PARTY-LICENSES.txt` lists them with their
+licenses and the location of the libmpv corresponding source; that file, the
+GPL-3 text and this plugin's `LICENSE` are installed next to the DLLs. The
+"Mirror dependencies" workflow keeps a copy of the libmpv source archives in
+the `deps-<date>` release alongside the binaries.

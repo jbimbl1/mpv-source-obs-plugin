@@ -1,4 +1,22 @@
 /*
+obs-mpv: mpv-backed media source for OBS Studio
+Copyright (C) 2026 Jorgel Bimbli
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+/*
  * libmpv is loaded at runtime: on Windows from the DLL shipped next to the
  * plugin, on macOS and Linux from the system (Homebrew, distro package).
  * Every libmpv entry point the plugin uses is resolved into this table, so

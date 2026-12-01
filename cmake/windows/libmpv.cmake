@@ -137,8 +137,22 @@ set(OBS_MPV_VULKAN_DLL "${_vulkan_dll}" CACHE FILEPATH "Vulkan loader shipped wi
 set(OBS_MPV_VULKAN_LICENSE "${_vulkan_license}" CACHE FILEPATH "License of the shipped Vulkan loader" FORCE)
 
 # ---------------------------------------------------------------- install + rundir
+# License notices travel with the bundled binaries: the plugin's own LICENSE, the third-party
+# component list and the GPL-3 text that covers the libmpv build.
+set(
+  OBS_MPV_NOTICE_FILES
+  "${CMAKE_SOURCE_DIR}/LICENSE"
+  "${CMAKE_SOURCE_DIR}/licenses/THIRD-PARTY-LICENSES.txt"
+  "${CMAKE_SOURCE_DIR}/licenses/GPL-3.0.txt"
+)
+
 install(
-  FILES "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}" "${OBS_MPV_VULKAN_DLL}" "${OBS_MPV_VULKAN_LICENSE}"
+  FILES
+    "${OBS_MPV_LIBMPV_DLL}"
+    "${OBS_MPV_YTDLP_EXE}"
+    "${OBS_MPV_VULKAN_DLL}"
+    "${OBS_MPV_VULKAN_LICENSE}"
+    ${OBS_MPV_NOTICE_FILES}
   DESTINATION "${CMAKE_PROJECT_NAME}/bin/64bit"
 )
 
@@ -148,8 +162,8 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
   COMMAND
     "${CMAKE_COMMAND}" -E copy_if_different "${OBS_MPV_LIBMPV_DLL}" "${OBS_MPV_YTDLP_EXE}" "${OBS_MPV_VULKAN_DLL}"
-    "${OBS_MPV_VULKAN_LICENSE}" "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
-  COMMENT "Copy libmpv, yt-dlp and the Vulkan loader to rundir"
+    "${OBS_MPV_VULKAN_LICENSE}" ${OBS_MPV_NOTICE_FILES} "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+  COMMENT "Copy libmpv, yt-dlp, the Vulkan loader and license notices to rundir"
   VERBATIM
 )
 

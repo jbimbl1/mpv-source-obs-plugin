@@ -1,6 +1,6 @@
 name: Mirror dependencies
 run-name: Mirror pinned Windows dependencies
-# Copies the libmpv build, yt-dlp and the Vulkan runtime pinned in buildspec.json into a release of
+# Copies the libmpv build (with its corresponding source), yt-dlp and the Vulkan runtime pinned in buildspec.json into a release of
 # this repository (tag = last path segment of mirrorBaseUrl). CMake downloads
 # from that mirror first and from upstream second, because shinchiro's daily
 # libmpv releases are pruned after a few weeks. Run it once after changing the
@@ -44,7 +44,16 @@ jobs:
             echo "${hash}  mirror/${file}" | sha256sum -c -
             notes+="- ${label} ${version}: \`${file}\` from ${url} (sha256 ${hash})"$'\n'
           done
-          notes+=$'\n'"The libmpv build is GPL; its corresponding source is the shinchiro/mpv-winbuild-cmake tag named in the libmpv URL above."
+          # The libmpv build is GPL-3: keep its corresponding source next to the binary. GitHub source
+          # archives are not byte-stable, so these carry no pinned hash; the checksum of each copy is
+          # recorded in the release notes instead.
+          notes+=$'\n'"The libmpv build is GPL-3. Its corresponding source (the mpv-winbuild-cmake build scripts, which pin every library in the DLL, plus the mpv and FFmpeg trees it built) is mirrored here as well:"$'\n'
+          while IFS=$'\t' read -r file url; do
+            echo "Downloading ${url}"
+            curl -fL --retry 3 -o "mirror/${file}" "${url}"
+            hash="$(sha256sum "mirror/${file}" | cut -d' ' -f1)"
+            notes+="- \`${file}\` from ${url} (sha256 of this copy ${hash})"$'\n'
+          done < <(jq -r '.dependencies.libmpv.sourceArchives | to_entries[] | [.key, .value] | @tsv' buildspec.json)
           printf '%s\n' "${notes}" > mirror/NOTES.md
 
       - name: Create or update the deps release
