@@ -198,9 +198,10 @@ static void survives_reconnect(void)
 	/*
 	 * A FIFO has no distinct connections: a writer that reopens before the
 	 * reader has consumed the previous EOF joins the old connection. Give the
-	 * reader thread a moment, as mpv's gap between files always does.
+	 * reader thread a moment (longer than the POSIX probe interval), as mpv's
+	 * gap between files does.
 	 */
-	plat_sleep_ms(50);
+	plat_sleep_ms(200);
 
 	h = open_client(mpv_audio_pipe_path(a));
 	CHECK(h != CLIENT_INVALID);

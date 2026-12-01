@@ -89,7 +89,15 @@ bool mpv_api_load_path(const char *path, char *err, size_t err_size)
 
 	void *lib = plat_dlopen(path);
 	if (!lib) {
-		snprintf(err, err_size, "%s: %s", path, plat_dlerror(reason, sizeof(reason)));
+		plat_dlerror(reason, sizeof(reason));
+		if (plat_file_exists(path)) {
+			snprintf(err, err_size,
+				 "%s: %s (the file exists, so a library it depends on is missing; on Windows that is "
+				 "usually vulkan-1.dll from the graphics driver)",
+				 path, reason);
+		} else {
+			snprintf(err, err_size, "%s: %s", path, reason);
+		}
 		return false;
 	}
 

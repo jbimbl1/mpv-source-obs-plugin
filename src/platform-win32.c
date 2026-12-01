@@ -224,11 +224,12 @@ const char *plat_dlerror(char *buf, size_t buf_size)
 	DWORD n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, err,
 				 MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buf, (DWORD)buf_size, NULL);
 	if (n == 0)
-		snprintf(buf, buf_size, "error %lu", (unsigned long)err);
-	/* Strip the trailing newline FormatMessage adds. */
+		buf[0] = 0;
+	/* Strip the trailing newline FormatMessage adds, then append the numeric code. */
 	size_t len = strlen(buf);
 	while (len && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' '))
 		buf[--len] = 0;
+	snprintf(buf + len, buf_size - len, "%s(error %lu)", len ? " " : "", (unsigned long)err);
 	return buf;
 }
 

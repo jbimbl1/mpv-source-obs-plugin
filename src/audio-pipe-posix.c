@@ -15,6 +15,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/*
+ * How often the read loop probes the FIFO when poll() reports nothing. macOS
+ * does not report POLLHUP when the last writer of a FIFO closes, so the writer
+ * going away is detected by a non-blocking read() returning 0 instead.
+ */
+#define PROBE_INTERVAL_MS 50
+
 struct audio_pipe {
 	char path[PLAT_PATH_MAX];
 	int fd;           /* read end of the current connection, -1 when not connected */
@@ -81,6 +88,10 @@ bool audio_pipe_connect(struct audio_pipe *p)
 		close(fd);
 		return false;
 	}
+	/* Non-blocking so the probe read in audio_pipe_read() never hangs. */
+	int flags = fcntl(fd, F_GETFL, 0);
+	if (flags >= 0)
+		fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 	p->fd = fd;
 	return true;
 }
@@ -91,12 +102,12 @@ bool audio_pipe_read(struct audio_pipe *p, void *buf, size_t len, size_t *got)
 	if (p->fd < 0 || audio_pipe_stopped(p))
 		return false;
 
-	struct pollfd fds[2] = {
-		{p->fd, POLLIN, 0},
-		{p->stop_pipe[0], POLLIN, 0},
-	};
 	for (;;) {
-		int r = poll(fds, 2, -1);
+		struct pollfd fds[2] = {
+			{p->fd, POLLIN, 0},
+			{p->stop_pipe[0], POLLIN, 0},
+		};
+		int r = poll(fds, 2, PROBE_INTERVAL_MS);
 		if (r < 0) {
 			if (errno == EINTR)
 				continue;
@@ -104,18 +115,19 @@ bool audio_pipe_read(struct audio_pipe *p, void *buf, size_t len, size_t *got)
 		}
 		if (fds[1].revents || audio_pipe_stopped(p))
 			return false;
-		if (fds[0].revents)
-			break;
-	}
 
-	ssize_t n;
-	do {
-		n = read(p->fd, buf, len);
-	} while (n < 0 && errno == EINTR);
-	if (n <= 0)
-		return false; /* 0: writer closed (EOF); <0: error */
-	*got = (size_t)n;
-	return true;
+		/* Data, hangup, or the periodic probe: a non-blocking read tells them apart. */
+		ssize_t n = read(p->fd, buf, len);
+		if (n > 0) {
+			*got = (size_t)n;
+			return true;
+		}
+		if (n == 0)
+			return false; /* all writers closed */
+		if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+			continue; /* writer still connected, nothing to read yet */
+		return false;
+	}
 }
 
 void audio_pipe_disconnect(struct audio_pipe *p)
